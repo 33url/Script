@@ -1,0 +1,549 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- Fecha qualquer instância anterior deste script que ainda esteja rodando na memória
+local playerGui = player:WaitForChild("PlayerGui")
+if playerGui:FindFirstChild("PistaStatusGui") then
+	playerGui.PistaStatusGui:Destroy()
+end
+if workspace:FindFirstChild("PistaDoMouse") then
+	workspace.PistaDoMouse:Destroy()
+end
+
+-- Configurações iniciais
+local teclaAtivar = Enum.KeyCode.LeftBracket  -- Tecla inicial [
+local teclaLimpar = Enum.KeyCode.RightBracket -- Tecla inicial ]
+local TECLA_DESCARREGAR = Enum.KeyCode.Delete  -- Tecla Delete
+local LARGURA_PISTA = 13
+local ESPESSURA_PISTA = 0.5
+local TAMANHO_SEGMENTO = 0.8
+
+local modoAtivo = false
+local desenhando = false
+local ultimoPonto = nil
+local idiomaAtual = "PT"
+local editandoAtalho = nil -- "ativar" ou "limpar"
+local scriptAtivo = true
+local conexoes = {} -- Guarda os eventos para desconectar tudo ao descarregar
+
+-- Nomes amigáveis para exibição nas caixinhas
+local NOMES_TECLAS = {
+	[Enum.KeyCode.LeftBracket] = "[",
+	[Enum.KeyCode.RightBracket] = "]",
+	[Enum.KeyCode.Semicolon] = ";",
+	[Enum.KeyCode.Quote] = "'",
+	[Enum.KeyCode.Comma] = ",",
+	[Enum.KeyCode.Period] = ".",
+	[Enum.KeyCode.Slash] = "/",
+	[Enum.KeyCode.BackSlash] = "\\",
+	[Enum.KeyCode.Minus] = "-",
+	[Enum.KeyCode.Equals] = "=",
+	[Enum.KeyCode.Zero] = "0",
+	[Enum.KeyCode.One] = "1",
+	[Enum.KeyCode.Two] = "2",
+	[Enum.KeyCode.Three] = "3",
+	[Enum.KeyCode.Four] = "4",
+	[Enum.KeyCode.Five] = "5",
+	[Enum.KeyCode.Six] = "6",
+	[Enum.KeyCode.Seven] = "7",
+	[Enum.KeyCode.Eight] = "8",
+	[Enum.KeyCode.Nine] = "9",
+	[Enum.KeyCode.LeftShift] = "LShift",
+	[Enum.KeyCode.RightShift] = "RShift",
+	[Enum.KeyCode.LeftControl] = "LCtrl",
+	[Enum.KeyCode.RightControl] = "RCtrl",
+	[Enum.KeyCode.LeftAlt] = "LAlt",
+	[Enum.KeyCode.RightAlt] = "RAlt",
+}
+
+local function obterNomeTecla(keyCode)
+	if NOMES_TECLAS[keyCode] then
+		return NOMES_TECLAS[keyCode]
+	end
+	return keyCode.Name
+end
+
+-- Textos por idioma
+local TEXTOS = {
+	PT = {
+		ativado = "● ATIVADO (Arraste)",
+		desativado = "● DESATIVADO",
+		colocar = "Colocar",
+		limpar = "Limpar",
+		descarregar = "[ Del ] Descarregar Script"
+	},
+	EN = {
+		ativado = "● ENABLED (Drag)",
+		desativado = "● DISABLED",
+		colocar = "Place",
+		limpar = "Clear",
+		descarregar = "[ Del ] Unload Script"
+	}
+}
+
+-- Pasta para organizar as peças no Workspace
+local pastaPista = Instance.new("Folder")
+pastaPista.Name = "PistaDoMouse"
+pastaPista.Parent = workspace
+
+-- Criação do GUI compacto posicionado no meio da direita
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "PistaStatusGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local container = Instance.new("Frame")
+container.Size = UDim2.new(0, 248, 0, 82)
+container.AnchorPoint = Vector2.new(1, 0.5)
+container.Position = UDim2.new(1, -15, 0.5, 0)
+container.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+container.BackgroundTransparency = 0.15
+container.BorderSizePixel = 0
+container.Active = true
+container.Parent = screenGui
+
+local uiCorner = Instance.new("UICorner")
+uiCorner.CornerRadius = UDim.new(0, 8)
+uiCorner.Parent = container
+
+local uiStroke = Instance.new("UIStroke")
+uiStroke.Color = Color3.fromRGB(60, 60, 70)
+uiStroke.Thickness = 1.5
+uiStroke.Parent = container
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -86, 0, 22)
+statusLabel.Position = UDim2.new(0, 8, 0, 5)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextColor3 = Color3.fromRGB(255, 90, 90)
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.TextSize = 12
+statusLabel.Text = TEXTOS.PT.desativado
+statusLabel.Parent = container
+
+-- Função auxiliar para criar os botões superiores
+local function criarBotaoTopo(texto, posX, corFundo)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 22, 0, 20)
+	btn.Position = UDim2.new(1, posX, 0, 6)
+	btn.BackgroundColor3 = corFundo
+	btn.Text = texto
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.Parent = container
+	
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = btn
+	
+	return btn
+end
+
+-- Botões PT, EN e X no canto superior direito
+local ptBtn = criarBotaoTopo("PT", -75, Color3.fromRGB(45, 130, 220))
+local enBtn = criarBotaoTopo("EN", -50, Color3.fromRGB(50, 50, 58))
+local fecharBtn = criarBotaoTopo("X", -25, Color3.fromRGB(180, 50, 50))
+
+-- Linha de atalhos personalizáveis
+local linhaAtalhos = Instance.new("Frame")
+linhaAtalhos.Size = UDim2.new(1, -16, 0, 22)
+linhaAtalhos.Position = UDim2.new(0, 8, 0, 31)
+linhaAtalhos.BackgroundTransparency = 1
+linhaAtalhos.Parent = container
+
+local layoutAtalhos = Instance.new("UIListLayout")
+layoutAtalhos.FillDirection = Enum.FillDirection.Horizontal
+layoutAtalhos.VerticalAlignment = Enum.VerticalAlignment.Center
+layoutAtalhos.Padding = UDim.new(0, 5)
+layoutAtalhos.Parent = linhaAtalhos
+
+local function criarCaixaAtalho(textoInicial)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 32, 0, 20)
+	btn.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+	btn.Text = textoInicial
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.Parent = linhaAtalhos
+	
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = btn
+	
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(80, 80, 95)
+	stroke.Thickness = 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = btn
+	
+	return btn, stroke
+end
+
+local btnAtalhoAtivar, strokeAtivar = criarCaixaAtalho(obterNomeTecla(teclaAtivar))
+
+local labelColocar = Instance.new("TextLabel")
+labelColocar.AutomaticSize = Enum.AutomaticSize.X
+labelColocar.Size = UDim2.new(0, 0, 1, 0)
+labelColocar.BackgroundTransparency = 1
+labelColocar.TextColor3 = Color3.fromRGB(190, 190, 200)
+labelColocar.Font = Enum.Font.GothamMedium
+labelColocar.TextSize = 11
+labelColocar.Text = TEXTOS.PT.colocar
+labelColocar.Parent = linhaAtalhos
+
+local separador = Instance.new("TextLabel")
+separador.AutomaticSize = Enum.AutomaticSize.X
+separador.Size = UDim2.new(0, 0, 1, 0)
+separador.BackgroundTransparency = 1
+separador.TextColor3 = Color3.fromRGB(120, 120, 130)
+separador.Font = Enum.Font.GothamMedium
+separador.TextSize = 11
+separador.Text = "|"
+separador.Parent = linhaAtalhos
+
+local btnAtalhoLimpar, strokeLimpar = criarCaixaAtalho(obterNomeTecla(teclaLimpar))
+
+local labelLimpar = Instance.new("TextLabel")
+labelLimpar.AutomaticSize = Enum.AutomaticSize.X
+labelLimpar.Size = UDim2.new(0, 0, 1, 0)
+labelLimpar.BackgroundTransparency = 1
+labelLimpar.TextColor3 = Color3.fromRGB(190, 190, 200)
+labelLimpar.Font = Enum.Font.GothamMedium
+labelLimpar.TextSize = 11
+labelLimpar.Text = TEXTOS.PT.limpar
+labelLimpar.Parent = linhaAtalhos
+
+-- Linha inferior com o atalho de descarregar
+local descarregarLabel = Instance.new("TextLabel")
+descarregarLabel.Size = UDim2.new(1, -68, 0, 18)
+descarregarLabel.Position = UDim2.new(0, 8, 0, 57)
+descarregarLabel.BackgroundTransparency = 1
+descarregarLabel.TextXAlignment = Enum.TextXAlignment.Left
+descarregarLabel.TextColor3 = Color3.fromRGB(190, 190, 200)
+descarregarLabel.Font = Enum.Font.GothamMedium
+descarregarLabel.TextSize = 11
+descarregarLabel.Text = TEXTOS.PT.descarregar
+descarregarLabel.Parent = container
+
+-- Marca d'água no canto inferior direito
+local creditoLabel = Instance.new("TextLabel")
+creditoLabel.Size = UDim2.new(0, 60, 0, 14)
+creditoLabel.AnchorPoint = Vector2.new(1, 1)
+creditoLabel.Position = UDim2.new(1, -8, 1, -5)
+creditoLabel.BackgroundTransparency = 1
+creditoLabel.TextXAlignment = Enum.TextXAlignment.Right
+creditoLabel.TextColor3 = Color3.fromRGB(130, 130, 140)
+creditoLabel.TextTransparency = 0.2
+creditoLabel.Font = Enum.Font.GothamMedium
+creditoLabel.TextSize = 9
+creditoLabel.Text = "by ia lol"
+creditoLabel.Parent = container
+
+-- Função que desliga e remove tudo da memória
+local function descarregarScript()
+	if not scriptAtivo then return end
+	scriptAtivo = false
+	modoAtivo = false
+	desenhando = false
+	ultimoPonto = nil
+	editandoAtalho = nil
+	
+	for _, conexao in ipairs(conexoes) do
+		if conexao.Connected then
+			conexao:Disconnect()
+		end
+	end
+	table.clear(conexoes)
+	
+	if pastaPista and pastaPista.Parent then pastaPista:Destroy() end
+	if screenGui and screenGui.Parent then screenGui:Destroy() end
+	pcall(function() script:Destroy() end)
+end
+
+-- Se um novo script destruir este GUI, desliga automaticamente os eventos antigos
+table.insert(conexoes, screenGui.Destroying:Connect(descarregarScript))
+table.insert(conexoes, fecharBtn.MouseButton1Click:Connect(descarregarScript))
+
+-- Sistema para arrastar (mover) o GUI pela tela
+local arrastandoGui = false
+local inicioArrasto = nil
+local posInicialGui = nil
+
+table.insert(conexoes, container.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		arrastandoGui = true
+		inicioArrasto = input.Position
+		posInicialGui = container.Position
+	end
+end))
+
+table.insert(conexoes, UserInputService.InputChanged:Connect(function(input)
+	if arrastandoGui and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - inicioArrasto
+		container.Position = UDim2.new(
+			posInicialGui.X.Scale,
+			posInicialGui.X.Offset + delta.X,
+			posInicialGui.Y.Scale,
+			posInicialGui.Y.Offset + delta.Y
+		)
+	end
+end))
+
+table.insert(conexoes, UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		arrastandoGui = false
+	end
+end))
+
+-- Faz o painel piscar em verde suavemente
+local function piscarVerde()
+	local corOriginalFundo = Color3.fromRGB(22, 22, 26)
+	local corOriginalBorda = modoAtivo and Color3.fromRGB(85, 255, 130) or Color3.fromRGB(60, 60, 70)
+	
+	container.BackgroundColor3 = Color3.fromRGB(45, 160, 80)
+	uiStroke.Color = Color3.fromRGB(85, 255, 130)
+	
+	local info = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(container, info, {BackgroundColor3 = corOriginalFundo}):Play()
+	TweenService:Create(uiStroke, info, {Color = corOriginalBorda}):Play()
+end
+
+-- Atualiza a cor, o idioma e os textos do GUI
+local function atualizarGui()
+	local textosIdioma = TEXTOS[idiomaAtual]
+	labelColocar.Text = textosIdioma.colocar
+	labelLimpar.Text = textosIdioma.limpar
+	descarregarLabel.Text = textosIdioma.descarregar
+	
+	-- Atualiza texto e visual das caixinhas de atalho
+	if editandoAtalho == "ativar" then
+		btnAtalhoAtivar.Text = "..."
+		btnAtalhoAtivar.BackgroundColor3 = Color3.fromRGB(45, 130, 220)
+		strokeAtivar.Color = Color3.fromRGB(110, 180, 255)
+	else
+		btnAtalhoAtivar.Text = obterNomeTecla(teclaAtivar)
+		btnAtalhoAtivar.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+		strokeAtivar.Color = Color3.fromRGB(80, 80, 95)
+	end
+	
+	if editandoAtalho == "limpar" then
+		btnAtalhoLimpar.Text = "..."
+		btnAtalhoLimpar.BackgroundColor3 = Color3.fromRGB(45, 130, 220)
+		strokeLimpar.Color = Color3.fromRGB(110, 180, 255)
+	else
+		btnAtalhoLimpar.Text = obterNomeTecla(teclaLimpar)
+		btnAtalhoLimpar.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+		strokeLimpar.Color = Color3.fromRGB(80, 80, 95)
+	end
+	
+	-- Destaca o botão do idioma selecionado
+	if idiomaAtual == "PT" then
+		ptBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 220)
+		enBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
+	else
+		ptBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
+		enBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 220)
+	end
+	
+	if modoAtivo then
+		statusLabel.Text = textosIdioma.ativado
+		statusLabel.TextColor3 = Color3.fromRGB(85, 255, 130)
+		uiStroke.Color = Color3.fromRGB(85, 255, 130)
+	else
+		statusLabel.Text = textosIdioma.desativado
+		statusLabel.TextColor3 = Color3.fromRGB(255, 90, 90)
+		uiStroke.Color = Color3.fromRGB(60, 60, 70)
+	end
+end
+
+-- Cliques para editar as teclas de atalho
+table.insert(conexoes, btnAtalhoAtivar.MouseButton1Click:Connect(function()
+	editandoAtalho = (editandoAtalho == "ativar") and nil or "ativar"
+	atualizarGui()
+end))
+
+table.insert(conexoes, btnAtalhoLimpar.MouseButton1Click:Connect(function()
+	editandoAtalho = (editandoAtalho == "limpar") and nil or "limpar"
+	atualizarGui()
+end))
+
+-- Eventos de troca de idioma
+table.insert(conexoes, ptBtn.MouseButton1Click:Connect(function()
+	if idiomaAtual ~= "PT" then
+		idiomaAtual = "PT"
+		atualizarGui()
+	end
+end))
+
+table.insert(conexoes, enBtn.MouseButton1Click:Connect(function()
+	if idiomaAtual ~= "EN" then
+		idiomaAtual = "EN"
+		atualizarGui()
+	end
+end))
+
+-- Raycast para achar onde o mouse aponta
+local function obterPosicaoNaSuperficie()
+	local posMouse = UserInputService:GetMouseLocation()
+	local raio = camera:ViewportPointToRay(posMouse.X, posMouse.Y)
+	
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {pastaPista, player.Character}
+	
+	local resultado = workspace:Raycast(raio.Origin, raio.Direction * 1000, params)
+	
+	if resultado then
+		return resultado.Position
+	end
+	return nil
+end
+
+-- Cria uma junta redonda para tampar as frestas nas curvas
+local function criarJunta(ponto)
+	local junta = Instance.new("Part")
+	junta.Shape = Enum.PartType.Cylinder
+	junta.Anchored = true
+	junta.CanCollide = true
+	junta.Material = Enum.Material.Asphalt
+	junta.Color = Color3.fromRGB(45, 45, 45)
+	junta.Size = Vector3.new(ESPESSURA_PISTA, LARGURA_PISTA, LARGURA_PISTA)
+	
+	local pos = ponto + Vector3.new(0, ESPESSURA_PISTA / 2, 0)
+	junta.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	junta.Parent = pastaPista
+end
+
+-- Cria um único pedaço curto e nivelado
+local function criarPedaco(pontoA, pontoB)
+	local distancia = (pontoB - pontoA).Magnitude
+	if distancia < 0.05 then return end
+	
+	local parte = Instance.new("Part")
+	parte.Anchored = true
+	parte.CanCollide = true
+	parte.Material = Enum.Material.Asphalt
+	parte.Color = Color3.fromRGB(45, 45, 45)
+	parte.Size = Vector3.new(LARGURA_PISTA, ESPESSURA_PISTA, distancia)
+	
+	local centro = (pontoA + pontoB) / 2
+	local cimaMundo = Vector3.new(0, 1, 0)
+	local posicaoFinal = centro + (cimaMundo * (ESPESSURA_PISTA / 2))
+	
+	parte.CFrame = CFrame.lookAt(posicaoFinal, pontoB + (cimaMundo * (ESPESSURA_PISTA / 2)), cimaMundo)
+	parte.Parent = pastaPista
+	
+	criarJunta(pontoB)
+end
+
+-- Divide o arrasto em vários pedaços menores
+local function preencherTrajeto(pontoInicial, pontoFinal)
+	local vetor = pontoFinal - pontoInicial
+	local distanciaTotal = vetor.Magnitude
+	
+	if distanciaTotal < TAMANHO_SEGMENTO then return false end
+	
+	local direcao = vetor.Unit
+	local pontoAtual = pontoInicial
+	local passos = math.floor(distanciaTotal / TAMANHO_SEGMENTO)
+	
+	for i = 1, passos do
+		local proximoPonto = pontoAtual + (direcao * TAMANHO_SEGMENTO)
+		criarPedaco(pontoAtual, proximoPonto)
+		pontoAtual = proximoPonto
+	end
+	
+	ultimoPonto = pontoAtual
+	return true
+end
+
+-- Controles de teclado e mouse
+table.insert(conexoes, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not scriptAtivo then return end
+	
+	-- 1. Captura nova tecla se uma das caixinhas estiver em modo de edição
+	if editandoAtalho then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			if input.KeyCode == Enum.KeyCode.Escape then
+				editandoAtalho = nil
+				atualizarGui()
+				return
+			end
+			
+			if input.KeyCode ~= Enum.KeyCode.Unknown and input.KeyCode ~= TECLA_DESCARREGAR then
+				if editandoAtalho == "ativar" then
+					teclaAtivar = input.KeyCode
+				elseif editandoAtalho == "limpar" then
+					teclaLimpar = input.KeyCode
+				end
+				editandoAtalho = nil
+				atualizarGui()
+				piscarVerde()
+				return
+			end
+		end
+		return
+	end
+	
+	-- 2. Verifica os atalhos de teclado
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		if UserInputService:GetFocusedTextBox() then return end
+		
+		if input.KeyCode == teclaAtivar then
+			modoAtivo = not modoAtivo
+			desenhando = false
+			ultimoPonto = nil
+			atualizarGui()
+			piscarVerde()
+			return
+			
+		elseif input.KeyCode == teclaLimpar then
+			pastaPista:ClearAllChildren()
+			desenhando = false
+			ultimoPonto = nil
+			piscarVerde()
+			return
+			
+		elseif input.KeyCode == TECLA_DESCARREGAR then
+			descarregarScript()
+			return
+		end
+	end
+	
+	-- 3. Clique do mouse para desenhar
+	if gameProcessed or arrastandoGui then return end
+	
+	if input.UserInputType == Enum.UserInputType.MouseButton1 and modoAtivo then
+		local pos = obterPosicaoNaSuperficie()
+		if pos then
+			desenhando = true
+			ultimoPonto = pos
+			criarJunta(pos)
+		end
+	end
+end))
+
+table.insert(conexoes, UserInputService.InputEnded:Connect(function(input)
+	if not scriptAtivo then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		desenhando = false
+		ultimoPonto = nil
+	end
+end))
+
+table.insert(conexoes, RunService.RenderStepped:Connect(function()
+	if not scriptAtivo or not modoAtivo or not desenhando or not ultimoPonto or arrastandoGui then return end
+	
+	local posAtual = obterPosicaoNaSuperficie()
+	if posAtual then
+		preencherTrajeto(ultimoPonto, posAtual)
+	end
+end))
