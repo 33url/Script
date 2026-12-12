@@ -258,8 +258,8 @@ local function obterPosENormal()
 	end
 	local chassi = carroCache
 
-	local frenteChassi = Vector3.new(-chassi.CFrame.LookVector.X, 0, -chassi.CFrame.LookVector.Z)
-	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or -chassi.CFrame.LookVector
+	local frenteChassi = Vector3.new(chassi.CFrame.LookVector.X, 0, chassi.CFrame.LookVector.Z)
+	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or chassi.CFrame.LookVector
 	local pontoFrente = chassi.Position + (frenteChassi * distFrente)
 
 	atualizarFiltroEColisaoAlheia()
