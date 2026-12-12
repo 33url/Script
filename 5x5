@@ -251,8 +251,9 @@ local function obterPosENormal()
 	end
 	local chassi = carroCache
 
-	local frenteChassi = Vector3.new(chassi.CFrame.LookVector.X, 0, chassi.CFrame.LookVector.Z)
-	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or chassi.CFrame.LookVector
+	-- Usa -LookVector para apontar exatamente para o capô desse modelo de carro
+	local frenteChassi = Vector3.new(-chassi.CFrame.LookVector.X, 0, -chassi.CFrame.LookVector.Z)
+	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or -chassi.CFrame.LookVector
 	local pontoFrente = chassi.Position + (frenteChassi * distFrente)
 
 	atualizarFiltroEColisaoAlheia()
@@ -371,14 +372,12 @@ local function descarregarScript()
 	script:Destroy()
 end
 
--- Seleção manual do seu carro clicando nele
 btnSelecionar.MouseButton1Click:Connect(function()
 	selecionandoCarro = not selecionandoCarro
 	atualizarGui()
 end)
 
 table.insert(conexoes, UserInputService.InputBegan:Connect(function(i, gp)
-	-- Captura o clique no carro quando "Selecionar Meu Carro" estiver ativo
 	if selecionandoCarro and not gp and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
 		local alvo = mouse.Target
 		if alvo and not alvo.Anchored and not alvo:IsDescendantOf(pastaPista) and (not player.Character or not alvo:IsDescendantOf(player.Character)) then
