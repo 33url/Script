@@ -9,10 +9,6 @@ local teclaAtivar, teclaLimpar, TECLA_DESCARREGAR = Enum.KeyCode.LeftBracket, En
 
 -- Configurações ajustáveis pelo menu
 local qtdLateral = 3
-local DIAMETRO_CIRCULO = 3.2
-local ESPESSURA_PISTA = 0.22
-local ESPACAMENTO_LATERAL = 1.9
-local TAMANHO_SEGMENTO = 0.45
 local alturaChao = 1.1
 local distFrente = 6.5
 
@@ -123,46 +119,90 @@ end))
 
 local function ehDeOutroPlayer(parte)
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and p.Character and parte:IsDescendantOf(p.Character) then
-			return true
+		if p ~= player then
+			if p.Character and parte:IsDescendantOf(p.Character) then return true end
+			local mod = parte:FindFirstAncestorOfClass("Model")
+			local alvo = (mod and mod ~= workspace) and mod or parte
+			local nomeAlvo = alvo.Name:lower()
+			if nomeAlvo:find(p.Name:lower(), 1, true) or nomeAlvo:find(tostring(p.UserId), 1, true) then
+				return true
+			end
+			local dono = alvo:GetAttribute("Owner") or alvo:GetAttribute("Player") or alvo:GetAttribute("UserId")
+			if dono and (tostring(dono) == p.Name or tostring(dono) == tostring(p.UserId)) then
+				return true
+			end
 		end
 	end
 	return false
 end
 
+local function ehMeuCarro(parte)
+	local mod = parte:FindFirstAncestorOfClass("Model")
+	local alvo = (mod and mod ~= workspace) and mod or parte
+	local nomeAlvo = alvo.Name:lower()
+	if nomeAlvo:find(player.Name:lower(), 1, true) or nomeAlvo:find(tostring(player.UserId), 1, true) then
+		return true
+	end
+	local dono = alvo:GetAttribute("Owner") or alvo:GetAttribute("Player") or alvo:GetAttribute("UserId")
+	if dono and (tostring(dono) == player.Name or tostring(dono) == tostring(player.UserId)) then
+		return true
+	end
+	local val = alvo:FindFirstChild("Owner", true) or alvo:FindFirstChild("Player", true)
+	if val and (val:IsA("ObjectValue") and val.Value == player or val:IsA("StringValue") and val.Value == player.Name) then
+		return true
+	end
+	return false
+end
+
 local function encontrarCarroRC()
-	if carroCache and carroCache.Parent then return carroCache end
+	if carroCache and carroCache.Parent and not ehDeOutroPlayer(carroCache) then return carroCache end
+	carroCache = nil
+
 	local subj = camera.CameraSubject
 	if subj and subj:IsA("BasePart") and (not player.Character or not subj:IsDescendantOf(player.Character)) and not ehDeOutroPlayer(subj) then
 		carroCache = subj; return subj
 	end
+
 	if tick() - ultimaBusca < 0.5 then return nil end
 	ultimaBusca = tick()
 
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local centro = root and root.Position or camera.CFrame.Position
-	local partes = workspace:GetPartBoundsInRadius(centro, 100)
-	local maisRapida, maiorVel = nil, 1.5
+	local partes = workspace:GetPartBoundsInRadius(centro, 150)
+
 	for _, p in ipairs(partes) do
-		if not p.Anchored and not p:IsDescendantOf(pastaPista) and (not player.Character or not p:IsDescendantOf(player.Character)) and not ehDeOutroPlayer(p) then
-			local vel = p.AssemblyLinearVelocity.Magnitude
-			if vel > maiorVel then maiorVel = vel; maisRapida = p end
+		if not p.Anchored and not p:IsDescendantOf(pastaPista) and (not player.Character or not p:IsDescendantOf(player.Character)) then
+			if not ehDeOutroPlayer(p) and ehMeuCarro(p) then
+				carroCache = p
+				return p
+			end
 		end
 	end
-	if maisRapida then carroCache = maisRapida end
-	return maisRapida
+
+	local dirigindo = UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Up) or UserInputService:IsKeyDown(Enum.KeyCode.Down)
+	if dirigindo then
+		local maisRapida, maiorVel = nil, 2.0
+		for _, p in ipairs(partes) do
+			if not p.Anchored and not p:IsDescendantOf(pastaPista) and (not player.Character or not p:IsDescendantOf(player.Character)) and not ehDeOutroPlayer(p) then
+				local vel = p.AssemblyLinearVelocity.Magnitude
+				if vel > maiorVel then maiorVel = vel; maisRapida = p end
+			end
+		end
+		if maisRapida then carroCache = maisRapida; return maisRapida end
+	end
+
+	return nil
 end
 local PhysicsService = game:GetService("PhysicsService")
 local GRUPO_PISTA = "PistaRC_Local"
 local GRUPO_ALHEIOS = "AlheiosRC_Local"
-local MAX_DISCOS = 140 -- Limite fixo reciclável (zero lag de memória/instâncias)
+local MAX_DISCOS = 140
 
 local poolDiscos = {}
 local indicePool = 1
 local filtroTerrenoCache = {pastaPista}
 local ultimoUpdateFiltro = 0
 
--- Configura grupo de colisão uma única vez (substitui centenas de NoCollisionConstraints)
 pcall(function()
 	PhysicsService:RegisterCollisionGroup(GRUPO_PISTA)
 	PhysicsService:RegisterCollisionGroup(GRUPO_ALHEIOS)
@@ -212,7 +252,6 @@ local function obterPosENormal()
 	local rcBruto = encontrarCarroRC()
 	if not rcBruto then return nil, nil, nil end
 
-	-- Só busca o chassi uma única vez quando encontra o carro
 	if not haviaCache then
 		carroCache = obterChassiPrincipal(rcBruto)
 		ultimoUpdateFiltro = 0
@@ -260,7 +299,6 @@ local function obterPosENormal()
 	return Vector3.new(pontoFrente.X, yFinal, pontoFrente.Z), normalFinal, frenteChassi
 end
 
--- Pega um disco reciclado do pool (sem criar/destruir instâncias o tempo todo)
 local function obterDiscoReciclado()
 	local disco = poolDiscos[indicePool]
 	if not disco or not disco.Parent then
@@ -268,7 +306,7 @@ local function obterDiscoReciclado()
 		disco.Shape = Enum.PartType.Cylinder
 		disco.Anchored = true
 		disco.CanCollide = true
-		disco.CastShadow = false -- Desativa sombra dinâmica para ganhar muito FPS
+		disco.CastShadow = false
 		disco.Material = Enum.Material.Asphalt
 		disco.Color = Color3.fromRGB(45, 45, 45)
 		disco.Size = Vector3.new(0.25, 4.2, 4.2)
@@ -297,7 +335,7 @@ end
 local function preencherTrajeto(pIni, pFim, normal, direcaoChassi)
 	local v = pFim - pIni
 	local dist = v.Magnitude
-	local passo = 0.85 -- Otimizado para metade das peças mantendo a pista lisa
+	local passo = 0.85
 	if dist < passo then return end
 	local dirPasso = v.Unit
 	local atual = pIni
