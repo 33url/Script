@@ -1,0 +1,380 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local teclaAtivar, teclaLimpar, TECLA_DESCARREGAR = Enum.KeyCode.LeftBracket, Enum.KeyCode.RightBracket, Enum.KeyCode.Delete
+
+-- Configurações ajustáveis pelo menu
+local qtdLateral = 3
+local DIAMETRO_CIRCULO = 3.2
+local ESPESSURA_PISTA = 0.22
+local ESPACAMENTO_LATERAL = 1.9
+local TAMANHO_SEGMENTO = 0.45
+local alturaChao = 1.1
+local distFrente = 6.5
+
+local modoAtivo, inclinarTerreno = false, true
+local ultimoPonto, ultimaNormal, esperandoTecla, idioma, conexoes = nil, Vector3.new(0, 1, 0), nil, "PT", {}
+local carroCache, ultimaBusca, ultimaAlturaValida = nil, 0, nil
+
+local TEXTOS = {
+	PT = {ativo = "● ATIVADO (Dirija RC)", desativado = "● DESATIVADO", ativar = "Ativar", limpar = "Limpar", incOn = "Inclinar: SIM", incOff = "Inclinar: NÃO", alt = "Altura", frt = "Frente", lrg = "Largura", esperando = "[ ... ]", descarregar = "[ Del ] Encerrar"},
+	EN = {ativo = "● ENABLED (Drive RC)", desativado = "● DISABLED", ativar = "Toggle", limpar = "Clear", incOn = "Tilt: ON", incOff = "Tilt: OFF", alt = "Height", frt = "Ahead", lrg = "Width", esperando = "[ ... ]", descarregar = "[ Del ] Unload"}
+}
+local NOMES = {LeftBracket = "[", RightBracket = "]", BackSlash = "\\", Slash = "/", Semicolon = ";", Quote = "'", Comma = ",", Period = ".", Minus = "-", Equals = "="}
+local function formatar(k) return NOMES[k.Name] or k.Name end
+
+local pastaPista = Instance.new("Folder", workspace)
+pastaPista.Name = "PistaDoRC"
+
+local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+screenGui.Name = "PistaRCGui"
+screenGui.ResetOnSpawn = false
+
+local container = Instance.new("Frame", screenGui)
+container.Size, container.AnchorPoint, container.Position = UDim2.new(0, 240, 0, 212), Vector2.new(1, 0.5), UDim2.new(1, -15, 0.5, 0)
+container.BackgroundColor3, container.BackgroundTransparency, container.BorderSizePixel, container.Active = Color3.fromRGB(22, 22, 26), 0.12, 0, true
+Instance.new("UICorner", container).CornerRadius = UDim.new(0, 8)
+
+local uiStroke = Instance.new("UIStroke", container)
+uiStroke.Color, uiStroke.Thickness = Color3.fromRGB(65, 65, 75), 1.5
+
+local function txt(size, pos, align, color, font, ts, text)
+	local l = Instance.new("TextLabel", container)
+	l.Size, l.Position, l.BackgroundTransparency, l.TextXAlignment, l.TextColor3, l.Font, l.TextSize, l.Text = size, pos, 1, align, color, font, ts, text or ""
+	return l
+end
+
+local function btn(size, pos, bg, tc, ts, text)
+	local b = Instance.new("TextButton", container)
+	b.Size, b.Position, b.BackgroundColor3, b.TextColor3, b.Font, b.TextSize, b.Text = size, pos, bg, tc, Enum.Font.GothamBold, ts, text or ""
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+	return b
+end
+
+local statusLabel = txt(UDim2.new(1, -90, 0, 20), UDim2.new(0, 8, 0, 6), Enum.TextXAlignment.Left, Color3.fromRGB(255, 90, 90), Enum.Font.GothamBold, 12)
+local ptBtn = btn(UDim2.new(0, 24, 0, 18), UDim2.new(1, -80, 0, 6), Color3.fromRGB(55, 130, 220), Color3.new(1, 1, 1), 10, "PT")
+local enBtn = btn(UDim2.new(0, 24, 0, 18), UDim2.new(1, -53, 0, 6), Color3.fromRGB(45, 45, 52), Color3.fromRGB(180, 180, 190), 10, "EN")
+local fecharBtn = btn(UDim2.new(0, 20, 0, 18), UDim2.new(1, -26, 0, 6), Color3.fromRGB(185, 50, 50), Color3.new(1, 1, 1), 10, "X")
+local btnAtivar = btn(UDim2.new(0.5, -11, 0, 24), UDim2.new(0, 8, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
+local btnLimpar = btn(UDim2.new(0.5, -11, 0, 24), UDim2.new(0.5, 3, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
+local btnInclinar = btn(UDim2.new(1, -16, 0, 22), UDim2.new(0, 8, 0, 60), Color3.fromRGB(45, 130, 90), Color3.new(1, 1, 1), 11)
+
+-- Controles de ajuste (+ / -)
+local altLabel = txt(UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 88), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
+local altMenos = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 88), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
+local altMais = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 88), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+
+local frtLabel = txt(UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 112), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
+local frtMenos = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
+local frtMais = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+
+local lrgLabel = txt(UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 136), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
+local lrgMenos = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 136), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
+local lrgMais = btn(UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 136), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+
+local descLabel = txt(UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 166), Enum.TextXAlignment.Left, Color3.fromRGB(170, 170, 180), Enum.Font.GothamMedium, 11)
+txt(UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 1, -18), Enum.TextXAlignment.Right, Color3.fromRGB(120, 120, 135), Enum.Font.SourceSansItalic, 12, "by ia")
+local function atualizarGui()
+	local t = TEXTOS[idioma]
+	statusLabel.Text = modoAtivo and t.ativo or t.desativado
+	statusLabel.TextColor3 = modoAtivo and Color3.fromRGB(85, 255, 130) or Color3.fromRGB(255, 90, 90)
+	uiStroke.Color = modoAtivo and Color3.fromRGB(85, 255, 130) or Color3.fromRGB(65, 65, 75)
+	btnAtivar.Text = (esperandoTecla == "ativar") and t.esperando or ("[ " .. formatar(teclaAtivar) .. " ] " .. t.ativar)
+	btnAtivar.BackgroundColor3 = (esperandoTecla == "ativar") and Color3.fromRGB(70, 110, 180) or Color3.fromRGB(35, 35, 42)
+	btnLimpar.Text = (esperandoTecla == "limpar") and t.esperando or ("[ " .. formatar(teclaLimpar) .. " ] " .. t.limpar)
+	btnLimpar.BackgroundColor3 = (esperandoTecla == "limpar") and Color3.fromRGB(70, 110, 180) or Color3.fromRGB(35, 35, 42)
+	btnInclinar.Text = inclinarTerreno and t.incOn or t.incOff
+	btnInclinar.BackgroundColor3 = inclinarTerreno and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(45, 45, 52)
+	altLabel.Text = t.alt .. ": " .. string.format("%.1f", alturaChao)
+	frtLabel.Text = t.frt .. ": " .. string.format("%.1f", distFrente)
+	lrgLabel.Text = t.lrg .. ": " .. ((qtdLateral * 2) + 1) .. "x"
+	descLabel.Text = t.descarregar
+	ptBtn.BackgroundColor3 = (idioma == "PT") and Color3.fromRGB(55, 130, 220) or Color3.fromRGB(45, 45, 52)
+	ptBtn.TextColor3 = (idioma == "PT") and Color3.new(1, 1, 1) or Color3.fromRGB(180, 180, 190)
+	enBtn.BackgroundColor3 = (idioma == "EN") and Color3.fromRGB(55, 130, 220) or Color3.fromRGB(45, 45, 52)
+	enBtn.TextColor3 = (idioma == "EN") and Color3.new(1, 1, 1) or Color3.fromRGB(180, 180, 190)
+end
+atualizarGui()
+
+local function piscarVerde()
+	container.BackgroundColor3 = Color3.fromRGB(45, 160, 80)
+	TweenService:Create(container, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(22, 22, 26)}):Play()
+end
+
+local arrastandoGui, inicioArrasto, posInicialGui = false, nil, nil
+table.insert(conexoes, container.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		arrastandoGui, inicioArrasto, posInicialGui = true, i.Position, container.Position
+	end
+end))
+table.insert(conexoes, UserInputService.InputChanged:Connect(function(i)
+	if arrastandoGui and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - inicioArrasto
+		container.Position = UDim2.new(posInicialGui.X.Scale, posInicialGui.X.Offset + d.X, posInicialGui.Y.Scale, posInicialGui.Y.Offset + d.Y)
+	end
+end))
+table.insert(conexoes, UserInputService.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then arrastandoGui = false end
+end))
+
+local function ehDeOutroPlayer(parte)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Character and parte:IsDescendantOf(p.Character) then
+			return true
+		end
+	end
+	return false
+end
+
+local function encontrarCarroRC()
+	if carroCache and carroCache.Parent then return carroCache end
+	local subj = camera.CameraSubject
+	if subj and subj:IsA("BasePart") and (not player.Character or not subj:IsDescendantOf(player.Character)) and not ehDeOutroPlayer(subj) then
+		carroCache = subj; return subj
+	end
+	if tick() - ultimaBusca < 0.5 then return nil end
+	ultimaBusca = tick()
+
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local centro = root and root.Position or camera.CFrame.Position
+	local partes = workspace:GetPartBoundsInRadius(centro, 100)
+	local maisRapida, maiorVel = nil, 1.5
+	for _, p in ipairs(partes) do
+		if not p.Anchored and not p:IsDescendantOf(pastaPista) and (not player.Character or not p:IsDescendantOf(player.Character)) and not ehDeOutroPlayer(p) then
+			local vel = p.AssemblyLinearVelocity.Magnitude
+			if vel > maiorVel then maiorVel = vel; maisRapida = p end
+		end
+	end
+	if maisRapida then carroCache = maisRapida end
+	return maisRapida
+end
+local PhysicsService = game:GetService("PhysicsService")
+local GRUPO_PISTA = "PistaRC_Local"
+local GRUPO_ALHEIOS = "AlheiosRC_Local"
+local MAX_DISCOS = 140 -- Limite fixo reciclável (zero lag de memória/instâncias)
+
+local poolDiscos = {}
+local indicePool = 1
+local filtroTerrenoCache = {pastaPista}
+local ultimoUpdateFiltro = 0
+
+-- Configura grupo de colisão uma única vez (substitui centenas de NoCollisionConstraints)
+pcall(function()
+	PhysicsService:RegisterCollisionGroup(GRUPO_PISTA)
+	PhysicsService:RegisterCollisionGroup(GRUPO_ALHEIOS)
+	PhysicsService:CollisionGroupSetCollidable(GRUPO_PISTA, GRUPO_ALHEIOS, false)
+end)
+
+local function atualizarFiltroEColisaoAlheia()
+	if tick() - ultimoUpdateFiltro < 1.5 then return end
+	ultimoUpdateFiltro = tick()
+
+	local meuCarro = carroCache and (carroCache:FindFirstAncestorOfClass("Model") or carroCache)
+	local novoFiltro = {pastaPista}
+	if meuCarro then table.insert(novoFiltro, meuCarro) end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(novoFiltro, p.Character)
+			if p ~= player then
+				for _, part in ipairs(p.Character:GetDescendants()) do
+					if part:IsA("BasePart") then part.CollisionGroup = GRUPO_ALHEIOS end
+				end
+			end
+		end
+	end
+	filtroTerrenoCache = novoFiltro
+end
+
+local function obterChassiPrincipal(peca)
+	if not peca then return nil end
+	local modelo = peca:FindFirstAncestorOfClass("Model")
+	if modelo and modelo ~= workspace then
+		if modelo.PrimaryPart then return modelo.PrimaryPart end
+		local maiorParte, maiorVolume = peca, 0
+		for _, p in ipairs(modelo:GetDescendants()) do
+			if p:IsA("BasePart") and not p.Name:lower():find("wheel") and not p.Name:lower():find("roda") then
+				local vol = p.Size.X * p.Size.Y * p.Size.Z
+				if vol > maiorVolume then maiorVolume = vol; maiorParte = p end
+			end
+		end
+		return maiorParte
+	end
+	return peca
+end
+
+local function obterPosENormal()
+	local haviaCache = (carroCache ~= nil and carroCache.Parent ~= nil)
+	local rcBruto = encontrarCarroRC()
+	if not rcBruto then return nil, nil, nil end
+
+	-- Só busca o chassi uma única vez quando encontra o carro
+	if not haviaCache then
+		carroCache = obterChassiPrincipal(rcBruto)
+		ultimoUpdateFiltro = 0
+	end
+	local chassi = carroCache
+
+	local frenteChassi = Vector3.new(-chassi.CFrame.LookVector.X, 0, -chassi.CFrame.LookVector.Z)
+	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or -chassi.CFrame.LookVector
+	local pontoFrente = chassi.Position + (frenteChassi * distFrente)
+
+	atualizarFiltroEColisaoAlheia()
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = filtroTerrenoCache
+
+	local origem = pontoFrente + Vector3.new(0, 6, 0)
+	local res = nil
+	for _ = 1, 2 do
+		local hit = workspace:Raycast(origem, Vector3.new(0, -18, 0), params)
+		if not hit then break end
+		if hit.Instance.Anchored or hit.Instance:IsA("Terrain") then
+			res = hit
+			break
+		else
+			hit.Instance.CollisionGroup = GRUPO_ALHEIOS
+			local mod = hit.Instance:FindFirstAncestorOfClass("Model")
+			local lista = params.FilterDescendantsInstances
+			table.insert(lista, (mod and mod ~= workspace) and mod or hit.Instance)
+			params.FilterDescendantsInstances = lista
+		end
+	end
+
+	local yFinal, normalFinal
+	if res then
+		yFinal = res.Position.Y + alturaChao
+		normalFinal = inclinarTerreno and res.Normal or Vector3.new(0, 1, 0)
+		ultimaAlturaValida = yFinal
+		ultimaNormal = normalFinal
+	else
+		yFinal = ultimaAlturaValida or (chassi.Position.Y - 1.2)
+		normalFinal = inclinarTerreno and ultimaNormal or Vector3.new(0, 1, 0)
+	end
+
+	return Vector3.new(pontoFrente.X, yFinal, pontoFrente.Z), normalFinal, frenteChassi
+end
+
+-- Pega um disco reciclado do pool (sem criar/destruir instâncias o tempo todo)
+local function obterDiscoReciclado()
+	local disco = poolDiscos[indicePool]
+	if not disco or not disco.Parent then
+		disco = Instance.new("Part")
+		disco.Shape = Enum.PartType.Cylinder
+		disco.Anchored = true
+		disco.CanCollide = true
+		disco.CastShadow = false -- Desativa sombra dinâmica para ganhar muito FPS
+		disco.Material = Enum.Material.Asphalt
+		disco.Color = Color3.fromRGB(45, 45, 45)
+		disco.Size = Vector3.new(0.25, 4.2, 4.2)
+		disco.CollisionGroup = GRUPO_PISTA
+		disco.Parent = pastaPista
+		poolDiscos[indicePool] = disco
+	end
+	indicePool = (indicePool % MAX_DISCOS) + 1
+	return disco
+end
+
+local function criarFileiraCirculos(ponto, direcaoFrente, normal)
+	local cima = inclinarTerreno and normal or Vector3.new(0, 1, 0)
+	local direita = direcaoFrente:Cross(cima)
+	direita = (direita.Magnitude < 0.01) and Vector3.new(1, 0, 0) or direita.Unit
+	local frente = cima:Cross(direita).Unit
+	local rotacao = CFrame.fromMatrix(Vector3.zero, cima, frente, -direita)
+
+	for lado = -qtdLateral, qtdLateral do
+		local posLateral = ponto + (direita * (lado * 2.4)) - (cima * 0.125)
+		local c = obterDiscoReciclado()
+		c.CFrame = CFrame.new(posLateral) * rotacao
+	end
+end
+
+local function preencherTrajeto(pIni, pFim, normal, direcaoChassi)
+	local v = pFim - pIni
+	local dist = v.Magnitude
+	local passo = 0.85 -- Otimizado para metade das peças mantendo a pista lisa
+	if dist < passo then return end
+	local dirPasso = v.Unit
+	local atual = pIni
+	for _ = 1, math.floor(dist / passo) do
+		local prox = atual + (dirPasso * passo)
+		criarFileiraCirculos(prox, direcaoChassi, normal)
+		atual = prox
+	end
+	ultimoPonto = atual
+end
+
+local function alternarModo()
+	modoAtivo, ultimoPonto, carroCache, ultimaAlturaValida = not modoAtivo, nil, nil, nil
+	if modoAtivo then
+		local pos, norm, frente = obterPosENormal()
+		if pos then ultimoPonto = pos; ultimaNormal = norm; criarFileiraCirculos(pos, frente, norm) end
+	end
+	atualizarGui(); piscarVerde()
+end
+
+local function limparPista()
+	for _, d in ipairs(poolDiscos) do
+		if d and d.Parent then d.CFrame = CFrame.new(0, -5000, 0) end
+	end
+	ultimoPonto, ultimaAlturaValida = nil, nil
+	if modoAtivo then
+		local pos, norm, frente = obterPosENormal()
+		if pos then ultimoPonto = pos; ultimaNormal = norm; criarFileiraCirculos(pos, frente, norm) end
+	end
+	piscarVerde()
+end
+
+local function descarregarScript()
+	modoAtivo, ultimoPonto = false, nil
+	for _, c in ipairs(conexoes) do if c.Connected then c:Disconnect() end end
+	table.clear(conexoes)
+	table.clear(poolDiscos)
+	if pastaPista then pastaPista:Destroy() end
+	if screenGui then screenGui:Destroy() end
+	script:Destroy()
+end
+
+altMenos.MouseButton1Click:Connect(function() alturaChao = math.clamp(alturaChao - 0.2, 0.1, 10); atualizarGui() end)
+altMais.MouseButton1Click:Connect(function() alturaChao = math.clamp(alturaChao + 0.2, 0.1, 10); atualizarGui() end)
+frtMenos.MouseButton1Click:Connect(function() distFrente = math.clamp(distFrente - 0.5, 1.0, 20); atualizarGui() end)
+frtMais.MouseButton1Click:Connect(function() distFrente = math.clamp(distFrente + 0.5, 1.0, 20); atualizarGui() end)
+lrgMenos.MouseButton1Click:Connect(function() qtdLateral = math.clamp(qtdLateral - 1, 0, 6); atualizarGui() end)
+lrgMais.MouseButton1Click:Connect(function() qtdLateral = math.clamp(qtdLateral + 1, 0, 6); atualizarGui() end)
+
+ptBtn.MouseButton1Click:Connect(function() idioma = "PT"; atualizarGui() end)
+enBtn.MouseButton1Click:Connect(function() idioma = "EN"; atualizarGui() end)
+fecharBtn.MouseButton1Click:Connect(descarregarScript)
+btnLimpar.MouseButton1Click:Connect(limparPista)
+btnInclinar.MouseButton1Click:Connect(function() inclinarTerreno = not inclinarTerreno; atualizarGui(); piscarVerde() end)
+btnAtivar.MouseButton1Click:Connect(function()
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then alternarModo()
+	else esperandoTecla = (esperandoTecla == "ativar") and nil or "ativar"; atualizarGui() end
+end)
+
+table.insert(conexoes, UserInputService.InputBegan:Connect(function(i, gp)
+	if esperandoTecla and i.UserInputType == Enum.UserInputType.Keyboard then
+		if i.KeyCode ~= Enum.KeyCode.Unknown and i.KeyCode ~= TECLA_DESCARREGAR then
+			if esperandoTecla == "ativar" then teclaAtivar = i.KeyCode else teclaLimpar = i.KeyCode end
+			esperandoTecla = nil; atualizarGui(); piscarVerde()
+		end
+		return
+	end
+	if gp then return end
+	if i.KeyCode == teclaAtivar then alternarModo()
+	elseif i.KeyCode == teclaLimpar then limparPista()
+	elseif i.KeyCode == TECLA_DESCARREGAR then descarregarScript() end
+end))
+
+table.insert(conexoes, RunService.RenderStepped:Connect(function()
+	if not modoAtivo then return end
+	local posAtual, normAtual, frenteAtual = obterPosENormal()
+	if not posAtual then return end
+	if not ultimoPonto then ultimoPonto = posAtual
+	else preencherTrajeto(ultimoPonto, posAtual, normAtual, frenteAtual) end
+end))
