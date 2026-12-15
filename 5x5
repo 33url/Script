@@ -12,6 +12,34 @@ local teclaAtivar, teclaLimpar, TECLA_DESCARREGAR = Enum.KeyCode.LeftBracket, En
 local qtdLateral = 3
 local alturaChao = 1.1
 local distFrente = 6.5
+local transparenciaPista = 0.0
+local inverterDirecao = false
+
+local MATERIAIS = {
+	{nomePT = "Asfalto", nomeEN = "Asphalt", mat = Enum.Material.Asphalt},
+	{nomePT = "Plástico", nomeEN = "SmoothPlastic", mat = Enum.Material.SmoothPlastic},
+	{nomePT = "Neon", nomeEN = "Neon", mat = Enum.Material.Neon},
+	{nomePT = "Vidro", nomeEN = "Glass", mat = Enum.Material.Glass},
+	{nomePT = "Gelo", nomeEN = "Ice", mat = Enum.Material.Ice},
+	{nomePT = "Metal", nomeEN = "Metal", mat = Enum.Material.Metal}
+}
+
+local CORES = {
+	{nomePT = "Cinza", nomeEN = "Gray", cor = Color3.fromRGB(45, 45, 45)},
+	{nomePT = "Branco", nomeEN = "White", cor = Color3.fromRGB(235, 235, 240)},
+	{nomePT = "Azul", nomeEN = "Blue", cor = Color3.fromRGB(50, 140, 255)},
+	{nomePT = "Vermelho", nomeEN = "Red", cor = Color3.fromRGB(230, 60, 60)},
+	{nomePT = "Verde", nomeEN = "Green", cor = Color3.fromRGB(60, 215, 110)},
+	{nomePT = "Amarelo", nomeEN = "Yellow", cor = Color3.fromRGB(250, 210, 55)},
+	{nomePT = "Roxo", nomeEN = "Purple", cor = Color3.fromRGB(165, 85, 245)},
+	{nomePT = "Preto", nomeEN = "Black", cor = Color3.fromRGB(18, 18, 22)}
+}
+
+local idxMaterial = 1
+local idxCor = 1
+
+local escalaMain = 1.0
+local escalaHelp = 1.0
 
 local modoAtivo, selecionandoCarro, menuMinimizado = false, false, false
 local modoMobile = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
@@ -22,17 +50,21 @@ local posMenuSalva = UDim2.new(1, -15, 0.5, 0)
 local TEXTOS = {
 	PT = {
 		ativo = "● ATIVADO", desativado = "● DESATIVADO", ativar = "Ativar", limpar = "Limpar",
-		sel = "Selecionar Veículo", selWait = "Toque no seu carro...", alt = "Altura", frt = "Frente", lrg = "Largura",
+		sel = "Selecionar Veículo", selWait = "Toque no carro...", inv = "Inverter", invAtivo = "Invertido",
+		cfgBtn = "⚙️ Config. Plataforma", cfgTitulo = "CONFIG. DA PLATAFORMA",
+		alt = "Altura", frt = "Frente", lrg = "Largura", trp = "Transp.", mat = "Mat.", cor = "Cor",
 		esperando = "[ ... ]", descarregar = "[ Del ] Encerrar", descarregarMob = "Encerrar no X",
-		ajudaTitulo = "COMO USAR & AJUDA",
-		ajudaTexto = "1. Clique em 'Ativar' (ou use a tecla/botão flutuante) para criar a pista enquanto dirige.\n2. Use 'Limpar' para apagar os blocos e 'Altura/Frente/Largura' para ajustar o tamanho.\n\n⚠️ Caso a plataforma dinâmica estiver gerando na roda de trás do seu veículo ou de outra pessoa, clique em \"Selecionar Veículo\" e selecione seu carro."
+		ajudaTitulo = "AJUDA & CONTROLES",
+		ajudaTexto = "1. Clique em 'Ativar' (ou use a tecla/botão flutuante) para gerar a pista.\n2. Abra 'Config. Plataforma' para ajustar Altura, Frente, Largura, Transparência, Material e Cor.\n3. Use 'Inverter' para gerar atrás do carro (ré) ou 'A-/A+' para redimensionar os menus.\n\n⚠️ Se a pista nascer em outro carro, clique em \"Selecionar Veículo\" e toque no seu."
 	},
 	EN = {
 		ativo = "● ENABLED", desativado = "● DISABLED", ativar = "Toggle", limpar = "Clear",
-		sel = "Select Vehicle", selWait = "Tap on your car...", alt = "Height", frt = "Ahead", lrg = "Width",
+		sel = "Select Vehicle", selWait = "Tap on car...", inv = "Invert", invAtivo = "Inverted",
+		cfgBtn = "⚙️ Platform Config", cfgTitulo = "PLATFORM SETTINGS",
+		alt = "Height", frt = "Ahead", lrg = "Width", trp = "Transp.", mat = "Mat.", cor = "Color",
 		esperando = "[ ... ]", descarregar = "[ Del ] Unload", descarregarMob = "Unload via X",
-		ajudaTitulo = "HOW TO USE & HELP",
-		ajudaTexto = "1. Click 'Toggle' (or use the hotkey/floating button) to spawn the track while driving.\n2. Use 'Clear' to reset blocks and 'Height/Ahead/Width' to adjust the size.\n\n⚠️ If the dynamic platform is spawning at the rear wheels of your vehicle or someone else's, click \"Select Vehicle\" and select your car."
+		ajudaTitulo = "HELP & CONTROLS",
+		ajudaTexto = "1. Click 'Toggle' (or use the hotkey/floating button) to spawn the track.\n2. Open 'Platform Config' to adjust Height, Ahead, Width, Transparency, Material, and Color.\n3. Use 'Invert' for reverse driving or 'A-/A+' to resize the menus.\n\n⚠️ If the track spawns on another car, click \"Select Vehicle\" and tap yours."
 	}
 }
 local NOMES = {LeftBracket = "[", RightBracket = "]", BackSlash = "\\", Slash = "/", Semicolon = ";", Quote = "'", Comma = ",", Period = ".", Minus = "-", Equals = "="}
@@ -45,14 +77,6 @@ local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
 screenGui.Name = "PistaRCGui"
 screenGui.ResetOnSpawn = false
 
-local container = Instance.new("Frame", screenGui)
-container.Size, container.AnchorPoint, container.Position = UDim2.new(0, 240, 0, 218), Vector2.new(1, 0.5), posMenuSalva
-container.BackgroundColor3, container.BackgroundTransparency, container.BorderSizePixel, container.Active = Color3.fromRGB(22, 22, 26), 0.12, 0, true
-Instance.new("UICorner", container).CornerRadius = UDim.new(0, 8)
-
-local uiStroke = Instance.new("UIStroke", container)
-uiStroke.Color, uiStroke.Thickness = Color3.fromRGB(65, 65, 75), 1.5
-
 local function txt(parent, size, pos, align, color, font, ts, text)
 	local l = Instance.new("TextLabel", parent)
 	l.Size, l.Position, l.BackgroundTransparency, l.TextXAlignment, l.TextColor3, l.Font, l.TextSize, l.Text = size, pos, 1, align, color, font, ts, text or ""
@@ -62,9 +86,22 @@ end
 local function btn(parent, size, pos, bg, tc, ts, text)
 	local b = Instance.new("TextButton", parent)
 	b.Size, b.Position, b.BackgroundColor3, b.TextColor3, b.Font, b.TextSize, b.Text = size, pos, bg, tc, Enum.Font.GothamBold, ts, text or ""
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
 	return b
 end
+
+-- MENU PRINCIPAL COMPACTO
+local container = Instance.new("Frame", screenGui)
+container.Size, container.AnchorPoint, container.Position = UDim2.new(0, 240, 0, 174), Vector2.new(1, 0.5), posMenuSalva
+container.BackgroundColor3, container.BackgroundTransparency, container.BorderSizePixel, container.Active = Color3.fromRGB(22, 22, 26), 0.1, 0, true
+container.ClipsDescendants = true
+Instance.new("UICorner", container).CornerRadius = UDim.new(0, 10)
+
+local mainScale = Instance.new("UIScale", container)
+mainScale.Scale = escalaMain
+
+local uiStroke = Instance.new("UIStroke", container)
+uiStroke.Color, uiStroke.Thickness = Color3.fromRGB(65, 65, 75), 1.5
 
 local minBtn = btn(container, UDim2.new(0, 20, 0, 18), UDim2.new(0, 6, 0, 6), Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1), 11, "<")
 local statusLabel = txt(container, UDim2.new(1, -112, 0, 20), UDim2.new(0, 30, 0, 6), Enum.TextXAlignment.Left, Color3.fromRGB(255, 90, 90), Enum.Font.GothamBold, 11)
@@ -74,54 +111,92 @@ local fecharBtn = btn(container, UDim2.new(0, 20, 0, 18), UDim2.new(1, -26, 0, 6
 
 local abrirMiniBtn = btn(screenGui, UDim2.new(0, 28, 0, 36), UDim2.new(1, -6, 0.5, 0), Color3.fromRGB(22, 22, 26), Color3.new(1, 1, 1), 14, "<")
 abrirMiniBtn.AnchorPoint = Vector2.new(1, 0.5)
-abrirMiniBtn.BackgroundTransparency = 0.12
+abrirMiniBtn.BackgroundTransparency = 0.1
 abrirMiniBtn.Visible = false
 Instance.new("UICorner", abrirMiniBtn).CornerRadius = UDim.new(0, 8)
 local miniStroke = Instance.new("UIStroke", abrirMiniBtn)
 miniStroke.Color, miniStroke.Thickness = Color3.fromRGB(65, 65, 75), 1.5
 
-local btnAtivar = btn(container, UDim2.new(0.5, -11, 0, 24), UDim2.new(0, 8, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
-local btnLimpar = btn(container, UDim2.new(0.5, -11, 0, 24), UDim2.new(0.5, 3, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
-local btnSelecionar = btn(container, UDim2.new(1, -16, 0, 22), UDim2.new(0, 8, 0, 60), Color3.fromRGB(60, 95, 160), Color3.new(1, 1, 1), 11)
+local btnAtivar = btn(container, UDim2.new(0.5, -11, 0, 26), UDim2.new(0, 8, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
+local btnLimpar = btn(container, UDim2.new(0.5, -11, 0, 26), UDim2.new(0.5, 3, 0, 32), Color3.fromRGB(35, 35, 42), Color3.fromRGB(220, 220, 230), 11)
+local btnSelecionar = btn(container, UDim2.new(0.62, -10, 0, 24), UDim2.new(0, 8, 0, 63), Color3.fromRGB(60, 95, 160), Color3.new(1, 1, 1), 10)
+local btnInverter = btn(container, UDim2.new(0.38, -10, 0, 24), UDim2.new(0.62, 2, 0, 63), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 10)
+local btnAbrirConfig = btn(container, UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 92), Color3.fromRGB(45, 50, 65), Color3.fromRGB(160, 205, 255), 11)
 
-local altLabel = txt(container, UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 88), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
-local altMenos = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 88), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
-local altMais = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 88), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+local descLabel = txt(container, UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 122), Enum.TextXAlignment.Left, Color3.fromRGB(170, 170, 180), Enum.Font.GothamMedium, 11)
 
-local frtLabel = txt(container, UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 112), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
-local frtMenos = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
-local frtMais = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+local pcBtn = btn(container, UDim2.new(0, 24, 0, 22), UDim2.new(0, 8, 1, -28), Color3.fromRGB(55, 130, 220), Color3.new(1, 1, 1), 12, "💻")
+local mobBtn = btn(container, UDim2.new(0, 24, 0, 22), UDim2.new(0, 35, 1, -28), Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1), 12, "📱")
+local helpBtn = btn(container, UDim2.new(0, 24, 0, 22), UDim2.new(0, 62, 1, -28), Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1), 12, "❓")
+local mainMenosBtn = btn(container, UDim2.new(0, 24, 0, 22), UDim2.new(0, 92, 1, -28), Color3.fromRGB(45, 45, 52), Color3.fromRGB(200, 200, 210), 10, "A-")
+local mainMaisBtn = btn(container, UDim2.new(0, 24, 0, 22), UDim2.new(0, 119, 1, -28), Color3.fromRGB(45, 45, 52), Color3.fromRGB(200, 200, 210), 10, "A+")
 
-local lrgLabel = txt(container, UDim2.new(1, -76, 0, 20), UDim2.new(0, 8, 0, 136), Enum.TextXAlignment.Left, Color3.fromRGB(210, 210, 220), Enum.Font.GothamMedium, 11)
-local lrgMenos = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -64, 0, 136), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "-")
-local lrgMais = btn(container, UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0, 136), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "+")
+txt(container, UDim2.new(0, 80, 0, 14), UDim2.new(1, -88, 1, -22), Enum.TextXAlignment.Right, Color3.fromRGB(120, 120, 135), Enum.Font.SourceSansItalic, 12, "by ia")
+local configFrame = Instance.new("Frame", screenGui)
+configFrame.Size = UDim2.new(0, 235, 0, 198)
+configFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+configFrame.Position = UDim2.new(0.5, 0, 0.42, 0)
+configFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
+configFrame.BackgroundTransparency = 0.08
+configFrame.Active = true
+configFrame.Visible = false
+Instance.new("UICorner", configFrame).CornerRadius = UDim.new(0, 12)
+local configStroke = Instance.new("UIStroke", configFrame)
+configStroke.Color, configStroke.Thickness = Color3.fromRGB(80, 130, 210), 1.5
 
-local descLabel = txt(container, UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 164), Enum.TextXAlignment.Left, Color3.fromRGB(170, 170, 180), Enum.Font.GothamMedium, 11)
+local configScale = Instance.new("UIScale", configFrame)
+configScale.Scale = escalaMain
 
-local pcBtn = btn(container, UDim2.new(0, 26, 0, 22), UDim2.new(0, 8, 1, -28), Color3.fromRGB(55, 130, 220), Color3.new(1, 1, 1), 13, "💻")
-local mobBtn = btn(container, UDim2.new(0, 26, 0, 22), UDim2.new(0, 38, 1, -28), Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1), 13, "📱")
-local helpBtn = btn(container, UDim2.new(0, 26, 0, 22), UDim2.new(0, 68, 1, -28), Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1), 13, "❓")
+local configTitle = txt(configFrame, UDim2.new(1, -40, 0, 22), UDim2.new(0, 12, 0, 6), Enum.TextXAlignment.Left, Color3.fromRGB(130, 185, 255), Enum.Font.GothamBold, 11)
+local configCloseBtn = btn(configFrame, UDim2.new(0, 22, 0, 20), UDim2.new(1, -28, 0, 6), Color3.fromRGB(185, 50, 50), Color3.new(1, 1, 1), 10, "X")
 
-txt(container, UDim2.new(1, -106, 0, 14), UDim2.new(0, 98, 1, -22), Enum.TextXAlignment.Right, Color3.fromRGB(120, 120, 135), Enum.Font.SourceSansItalic, 12, "by ia")
+local altLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 34), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamMedium, 11)
+local altMenos = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 34), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "-")
+local altMais = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 34), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "+")
+
+local frtLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 60), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamMedium, 11)
+local frtMenos = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 60), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "-")
+local frtMais = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 60), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "+")
+
+local lrgLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 86), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamMedium, 11)
+local lrgMenos = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 86), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "-")
+local lrgMais = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 86), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "+")
+
+local trpLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 112), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamMedium, 11)
+local trpMenos = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "-")
+local trpMais = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 112), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 13, "+")
+
+local matLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 138), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamMedium, 11)
+local matAntBtn = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 138), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "<")
+local matProxBtn = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 138), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, ">")
+
+local corLabel = txt(configFrame, UDim2.new(1, -84, 0, 22), UDim2.new(0, 12, 0, 164), Enum.TextXAlignment.Left, Color3.fromRGB(220, 220, 230), Enum.Font.GothamBold, 11)
+local corAntBtn = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -68, 0, 164), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, "<")
+local corProxBtn = btn(configFrame, UDim2.new(0, 28, 0, 22), UDim2.new(1, -36, 0, 164), Color3.fromRGB(45, 45, 54), Color3.new(1, 1, 1), 12, ">")
 
 local helpFrame = Instance.new("Frame", screenGui)
-helpFrame.Size = UDim2.new(0, 280, 0, 215)
+helpFrame.Size = UDim2.new(0, 285, 0, 215)
 helpFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-helpFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+helpFrame.Position = UDim2.new(0.5, 0, 0.65, 0)
 helpFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 29)
 helpFrame.BackgroundTransparency = 0.08
 helpFrame.Active = true
 helpFrame.Visible = false
-Instance.new("UICorner", helpFrame).CornerRadius = UDim.new(0, 8)
+Instance.new("UICorner", helpFrame).CornerRadius = UDim.new(0, 12)
 local helpStroke = Instance.new("UIStroke", helpFrame)
 helpStroke.Color, helpStroke.Thickness = Color3.fromRGB(80, 130, 210), 1.5
 
-local helpTitle = txt(helpFrame, UDim2.new(1, -90, 0, 20), UDim2.new(0, 10, 0, 6), Enum.TextXAlignment.Left, Color3.fromRGB(110, 175, 255), Enum.Font.GothamBold, 11)
+local helpScale = Instance.new("UIScale", helpFrame)
+helpScale.Scale = escalaHelp
+
+local helpTitle = txt(helpFrame, UDim2.new(1, -145, 0, 20), UDim2.new(0, 12, 0, 6), Enum.TextXAlignment.Left, Color3.fromRGB(110, 175, 255), Enum.Font.GothamBold, 11)
+local helpMenosBtn = btn(helpFrame, UDim2.new(0, 22, 0, 18), UDim2.new(1, -132, 0, 6), Color3.fromRGB(45, 45, 52), Color3.fromRGB(200, 200, 210), 10, "A-")
+local helpMaisBtn = btn(helpFrame, UDim2.new(0, 22, 0, 18), UDim2.new(1, -107, 0, 6), Color3.fromRGB(45, 45, 52), Color3.fromRGB(200, 200, 210), 10, "A+")
 local helpPtBtn = btn(helpFrame, UDim2.new(0, 24, 0, 18), UDim2.new(1, -80, 0, 6), Color3.fromRGB(55, 130, 220), Color3.new(1, 1, 1), 10, "PT")
 local helpEnBtn = btn(helpFrame, UDim2.new(0, 24, 0, 18), UDim2.new(1, -53, 0, 6), Color3.fromRGB(45, 45, 52), Color3.fromRGB(180, 180, 190), 10, "EN")
 local helpCloseBtn = btn(helpFrame, UDim2.new(0, 20, 0, 18), UDim2.new(1, -26, 0, 6), Color3.fromRGB(185, 50, 50), Color3.new(1, 1, 1), 10, "X")
 
-local helpBody = txt(helpFrame, UDim2.new(1, -20, 1, -38), UDim2.new(0, 10, 0, 32), Enum.TextXAlignment.Left, Color3.fromRGB(225, 225, 235), Enum.Font.GothamMedium, 11)
+local helpBody = txt(helpFrame, UDim2.new(1, -24, 1, -38), UDim2.new(0, 12, 0, 32), Enum.TextXAlignment.Left, Color3.fromRGB(225, 225, 235), Enum.Font.GothamMedium, 11)
 helpBody.TextYAlignment = Enum.TextYAlignment.Top
 helpBody.TextWrapped = true
 
@@ -139,6 +214,7 @@ mobStroke.Color, mobStroke.Thickness = Color3.fromRGB(65, 65, 75), 1.5
 
 local mobAtivarBtn = btn(mobHud, UDim2.new(0, 48, 0, 40), UDim2.new(0, 6, 0, 6), Color3.fromRGB(35, 35, 42), Color3.new(1, 1, 1), 18, "▶")
 local mobLimparBtn = btn(mobHud, UDim2.new(0, 48, 0, 40), UDim2.new(0, 62, 0, 6), Color3.fromRGB(35, 35, 42), Color3.new(1, 1, 1), 18, "🗑️")
+
 local function atualizarGui()
 	local t = TEXTOS[idioma]
 	statusLabel.Text = modoAtivo and t.ativo or t.desativado
@@ -169,14 +245,30 @@ local function atualizarGui()
 	mobBtn.BackgroundColor3 = modoMobile and Color3.fromRGB(55, 130, 220) or Color3.fromRGB(45, 45, 52)
 	helpBtn.BackgroundColor3 = helpFrame.Visible and Color3.fromRGB(55, 130, 220) or Color3.fromRGB(45, 45, 52)
 
+	btnAbrirConfig.Text = t.cfgBtn
+	btnAbrirConfig.BackgroundColor3 = configFrame.Visible and Color3.fromRGB(55, 110, 190) or Color3.fromRGB(45, 50, 65)
+	configTitle.Text = t.cfgTitulo
+
 	helpTitle.Text = t.ajudaTitulo
 	helpBody.Text = t.ajudaTexto
 
 	btnSelecionar.Text = selecionandoCarro and t.selWait or t.sel
 	btnSelecionar.BackgroundColor3 = selecionandoCarro and Color3.fromRGB(210, 140, 40) or Color3.fromRGB(60, 95, 160)
+
+	btnInverter.Text = inverterDirecao and t.invAtivo or t.inv
+	btnInverter.BackgroundColor3 = inverterDirecao and Color3.fromRGB(200, 115, 40) or Color3.fromRGB(45, 45, 54)
+
 	altLabel.Text = t.alt .. ": " .. string.format("%.1f", alturaChao)
 	frtLabel.Text = t.frt .. ": " .. string.format("%.1f", distFrente)
 	lrgLabel.Text = t.lrg .. ": " .. ((qtdLateral * 2) + 1) .. "x"
+	trpLabel.Text = t.trp .. ": " .. string.format("%.1f", transparenciaPista)
+
+	local matAtual = MATERIAIS[idxMaterial]
+	matLabel.Text = t.mat .. ": " .. (idioma == "PT" and matAtual.nomePT or matAtual.nomeEN)
+
+	local corAtual = CORES[idxCor]
+	corLabel.Text = t.cor .. ": " .. (idioma == "PT" and corAtual.nomePT or corAtual.nomeEN)
+	corLabel.TextColor3 = (idxCor == 1 or idxCor == 8) and Color3.fromRGB(220, 220, 230) or corAtual.cor
 
 	local ptCor = (idioma == "PT") and Color3.fromRGB(55, 130, 220) or Color3.fromRGB(45, 45, 52)
 	local ptTxt = (idioma == "PT") and Color3.new(1, 1, 1) or Color3.fromRGB(180, 180, 190)
@@ -189,10 +281,31 @@ local function atualizarGui()
 	helpEnBtn.BackgroundColor3, helpEnBtn.TextColor3 = enCor, enTxt
 end
 atualizarGui()
+local function efeitoInterativo(corDestaque, comOnda)
+	local cor = corDestaque or Color3.fromRGB(45, 160, 80)
+	container.BackgroundColor3 = cor
+	TweenService:Create(container, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(22, 22, 26)}):Play()
 
-local function piscarVerde()
-	container.BackgroundColor3 = Color3.fromRGB(45, 160, 80)
-	TweenService:Create(container, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(22, 22, 26)}):Play()
+	if comOnda then
+		uiStroke.Thickness = 3.2
+		TweenService:Create(uiStroke, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Thickness = 1.5}):Play()
+
+		local onda = Instance.new("Frame", container)
+		onda.AnchorPoint = Vector2.new(0.5, 0.5)
+		onda.Position = UDim2.new(0.27, 0, 0, 45)
+		onda.Size = UDim2.new(0, 10, 0, 10)
+		onda.BackgroundColor3 = cor
+		onda.BackgroundTransparency = 0.35
+		onda.ZIndex = 10
+		Instance.new("UICorner", onda).CornerRadius = UDim.new(1, 0)
+
+		local tw = TweenService:Create(onda, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = UDim2.new(0, 260, 0, 260),
+			BackgroundTransparency = 1
+		})
+		tw:Play()
+		tw.Completed:Connect(function() onda:Destroy() end)
+	end
 end
 
 local function alternarMinimizar()
@@ -234,9 +347,9 @@ local function tornarArrastavel(frame)
 	end))
 end
 tornarArrastavel(container)
+tornarArrastavel(configFrame)
 tornarArrastavel(mobHud)
 tornarArrastavel(helpFrame)
-
 local function ehDeOutroPlayer(parte)
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= player then
@@ -366,8 +479,10 @@ local function obterPosFrente()
 	end
 	local chassi = carroCache
 
-	local frenteChassi = Vector3.new(-chassi.CFrame.LookVector.X, 0, -chassi.CFrame.LookVector.Z)
-	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or -chassi.CFrame.LookVector
+	local mult = inverterDirecao and -1 or 1
+	local lookBase = -chassi.CFrame.LookVector * mult
+	local frenteChassi = Vector3.new(lookBase.X, 0, lookBase.Z)
+	frenteChassi = (frenteChassi.Magnitude > 0.01) and frenteChassi.Unit or lookBase
 	local pontoFrente = chassi.Position + (frenteChassi * distFrente)
 
 	atualizarFiltroEColisaoAlheia()
@@ -404,7 +519,21 @@ local function obterPosFrente()
 	return Vector3.new(pontoFrente.X, yFinal, pontoFrente.Z), frenteChassi
 end
 
+local function atualizarVisualDiscos()
+	local mat = MATERIAIS[idxMaterial].mat
+	local cor = CORES[idxCor].cor
+	for _, d in ipairs(poolDiscos) do
+		if d and d.Parent then
+			d.Transparency = transparenciaPista
+			d.Material = mat
+			d.Color = cor
+		end
+	end
+end
+
 local function obterDiscoReciclado()
+	local mat = MATERIAIS[idxMaterial].mat
+	local cor = CORES[idxCor].cor
 	local disco = poolDiscos[indicePool]
 	if not disco or not disco.Parent then
 		disco = Instance.new("Part")
@@ -412,17 +541,17 @@ local function obterDiscoReciclado()
 		disco.Anchored = true
 		disco.CanCollide = true
 		disco.CastShadow = false
-		disco.Material = Enum.Material.Asphalt
-		disco.Color = Color3.fromRGB(45, 45, 45)
 		disco.Size = Vector3.new(0.25, 4.2, 4.2)
 		disco.CollisionGroup = GRUPO_PISTA
 		disco.Parent = pastaPista
 		poolDiscos[indicePool] = disco
 	end
+	disco.Transparency = transparenciaPista
+	disco.Material = mat
+	disco.Color = cor
 	indicePool = (indicePool % MAX_DISCOS) + 1
 	return disco
 end
-
 local function criarFileiraCirculos(ponto, direcaoFrente)
 	local cima = Vector3.new(0, 1, 0)
 	local direita = direcaoFrente:Cross(cima)
@@ -457,8 +586,11 @@ local function alternarModo()
 	if modoAtivo then
 		local pos, frente = obterPosFrente()
 		if pos then ultimoPonto = pos; criarFileiraCirculos(pos, frente) end
+		efeitoInterativo(Color3.fromRGB(45, 185, 95), true)
+	else
+		efeitoInterativo(Color3.fromRGB(190, 60, 60), false)
 	end
-	atualizarGui(); piscarVerde()
+	atualizarGui()
 end
 
 local function limparPista()
@@ -470,7 +602,7 @@ local function limparPista()
 		local pos, frente = obterPosFrente()
 		if pos then ultimoPonto = pos; criarFileiraCirculos(pos, frente) end
 	end
-	piscarVerde()
+	efeitoInterativo(Color3.fromRGB(60, 130, 210), false)
 end
 
 local function descarregarScript()
@@ -480,7 +612,7 @@ local function descarregarScript()
 	table.clear(poolDiscos)
 	if pastaPista then pastaPista:Destroy() end
 	if screenGui then screenGui:Destroy() end
-	script:Destroy()
+	if script then script:Destroy() end
 end
 
 local function tentarSelecionarNaPosicao(pos2D)
@@ -498,13 +630,57 @@ local function tentarSelecionarNaPosicao(pos2D)
 		carroCache = obterChassiPrincipal(alvo)
 		selecionandoCarro = false
 		ultimoPonto, ultimaAlturaValida, ultimoUpdateFiltro = nil, nil, 0
-		atualizarGui(); piscarVerde()
+		atualizarGui()
+		efeitoInterativo(Color3.fromRGB(45, 185, 95), false)
 	end
 end
 
 btnSelecionar.MouseButton1Click:Connect(function()
 	selecionandoCarro = not selecionandoCarro
 	atualizarGui()
+end)
+
+btnInverter.MouseButton1Click:Connect(function()
+	inverterDirecao = not inverterDirecao
+	ultimoPonto = nil
+	if modoAtivo then
+		local pos, frente = obterPosFrente()
+		if pos then ultimoPonto = pos; criarFileiraCirculos(pos, frente) end
+	end
+	atualizarGui()
+	efeitoInterativo(Color3.fromRGB(200, 115, 40), false)
+end)
+
+btnAbrirConfig.MouseButton1Click:Connect(function()
+	configFrame.Visible = not configFrame.Visible
+	atualizarGui()
+end)
+
+configCloseBtn.MouseButton1Click:Connect(function()
+	configFrame.Visible = false
+	atualizarGui()
+end)
+
+mainMenosBtn.MouseButton1Click:Connect(function()
+	escalaMain = math.clamp(math.round((escalaMain - 0.1) * 10) / 10, 0.7, 1.5)
+	mainScale.Scale = escalaMain
+	configScale.Scale = escalaMain
+end)
+
+mainMaisBtn.MouseButton1Click:Connect(function()
+	escalaMain = math.clamp(math.round((escalaMain + 0.1) * 10) / 10, 0.7, 1.5)
+	mainScale.Scale = escalaMain
+	configScale.Scale = escalaMain
+end)
+
+helpMenosBtn.MouseButton1Click:Connect(function()
+	escalaHelp = math.clamp(math.round((escalaHelp - 0.1) * 10) / 10, 0.7, 1.5)
+	helpScale.Scale = escalaHelp
+end)
+
+helpMaisBtn.MouseButton1Click:Connect(function()
+	escalaHelp = math.clamp(math.round((escalaHelp + 0.1) * 10) / 10, 0.7, 1.5)
+	helpScale.Scale = escalaHelp
 end)
 
 table.insert(conexoes, UserInputService.InputBegan:Connect(function(i, gp)
@@ -516,7 +692,7 @@ table.insert(conexoes, UserInputService.InputBegan:Connect(function(i, gp)
 	if esperandoTecla and i.UserInputType == Enum.UserInputType.Keyboard then
 		if i.KeyCode ~= Enum.KeyCode.Unknown and i.KeyCode ~= TECLA_DESCARREGAR then
 			if esperandoTecla == "ativar" then teclaAtivar = i.KeyCode else teclaLimpar = i.KeyCode end
-			esperandoTecla = nil; atualizarGui(); piscarVerde()
+			esperandoTecla = nil; atualizarGui(); efeitoInterativo(Color3.fromRGB(45, 185, 95), false)
 		end
 		return
 	end
@@ -533,13 +709,46 @@ frtMais.MouseButton1Click:Connect(function() distFrente = math.clamp(distFrente 
 lrgMenos.MouseButton1Click:Connect(function() qtdLateral = math.clamp(qtdLateral - 1, 0, 6); atualizarGui() end)
 lrgMais.MouseButton1Click:Connect(function() qtdLateral = math.clamp(qtdLateral + 1, 0, 6); atualizarGui() end)
 
+trpMenos.MouseButton1Click:Connect(function()
+	transparenciaPista = math.clamp(math.round((transparenciaPista - 0.1) * 10) / 10, 0, 1)
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+trpMais.MouseButton1Click:Connect(function()
+	transparenciaPista = math.clamp(math.round((transparenciaPista + 0.1) * 10) / 10, 0, 1)
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+
+matAntBtn.MouseButton1Click:Connect(function()
+	idxMaterial = ((idxMaterial - 2) % #MATERIAIS) + 1
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+matProxBtn.MouseButton1Click:Connect(function()
+	idxMaterial = (idxMaterial % #MATERIAIS) + 1
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+
+corAntBtn.MouseButton1Click:Connect(function()
+	idxCor = ((idxCor - 2) % #CORES) + 1
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+corProxBtn.MouseButton1Click:Connect(function()
+	idxCor = (idxCor % #CORES) + 1
+	atualizarVisualDiscos()
+	atualizarGui()
+end)
+
 ptBtn.MouseButton1Click:Connect(function() idioma = "PT"; atualizarGui() end)
 enBtn.MouseButton1Click:Connect(function() idioma = "EN"; atualizarGui() end)
 helpPtBtn.MouseButton1Click:Connect(function() idioma = "PT"; atualizarGui() end)
 helpEnBtn.MouseButton1Click:Connect(function() idioma = "EN"; atualizarGui() end)
 
-pcBtn.MouseButton1Click:Connect(function() modoMobile = false; esperandoTecla = nil; atualizarGui(); piscarVerde() end)
-mobBtn.MouseButton1Click:Connect(function() modoMobile = true; esperandoTecla = nil; atualizarGui(); piscarVerde() end)
+pcBtn.MouseButton1Click:Connect(function() modoMobile = false; esperandoTecla = nil; atualizarGui(); efeitoInterativo(Color3.fromRGB(55, 130, 220), false) end)
+mobBtn.MouseButton1Click:Connect(function() modoMobile = true; esperandoTecla = nil; atualizarGui(); efeitoInterativo(Color3.fromRGB(55, 130, 220), false) end)
 helpBtn.MouseButton1Click:Connect(function() helpFrame.Visible = not helpFrame.Visible; atualizarGui() end)
 helpCloseBtn.MouseButton1Click:Connect(function() helpFrame.Visible = false; atualizarGui() end)
 
@@ -561,10 +770,28 @@ end)
 mobAtivarBtn.MouseButton1Click:Connect(alternarModo)
 mobLimparBtn.MouseButton1Click:Connect(limparPista)
 
-table.insert(conexoes, RunService.RenderStepped:Connect(function()
-	if not modoAtivo then return end
-	local posAtual, frenteAtual = obterPosFrente()
-	if not posAtual then return end
-	if not ultimoPonto then ultimoPonto = posAtual
-	else preencherTrajeto(ultimoPonto, posAtual, frenteAtual) end
+local rgbHue = 0
+table.insert(conexoes, RunService.RenderStepped:Connect(function(dt)
+	if modoAtivo then
+		rgbHue = (rgbHue + (dt * 0.35)) % 1
+		local corRGB = Color3.fromHSV(rgbHue, 0.85, 1)
+
+		statusLabel.TextColor3 = corRGB
+		uiStroke.Color = corRGB
+		configStroke.Color = corRGB
+		helpStroke.Color = corRGB
+		mobStroke.Color = corRGB
+		miniStroke.Color = corRGB
+
+		local posAtual, frenteAtual = obterPosFrente()
+		if not posAtual then return end
+		if not ultimoPonto then
+			ultimoPonto = posAtual
+		else
+			preencherTrajeto(ultimoPonto, posAtual, frenteAtual)
+		end
+	else
+		configStroke.Color = Color3.fromRGB(80, 130, 210)
+		helpStroke.Color = Color3.fromRGB(80, 130, 210)
+	end
 end))
