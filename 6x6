@@ -1,0 +1,732 @@
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+
+local jogadorLocal = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local playerGui = jogadorLocal:WaitForChild("PlayerGui", 10)
+local camera = Workspace.CurrentCamera
+
+local scriptAtivo = true
+local conexoes = {}
+local meuTanqueAtual = nil
+local meuTimeAtual = nil
+local muzzleAtual = nil
+local marcadoresPorTanque = {}
+
+-- Configurações Principais (Velocidade calibrada em 2707 studs/s)
+local Config = {
+	Idioma = "PT",
+	MouseDestravado = false,
+	TeclaDestravar = Enum.KeyCode.H,
+	AguardandoTecla = false,
+	MostrarDistancia = false,
+	OcultarAliados = false,
+	CorAzul = Color3.fromRGB(0, 150, 255),
+	CorVermelho = Color3.fromRGB(255, 65, 65),
+	CorMeuTanque = Color3.fromRGB(255, 220, 0),
+	MiraAtiva = false,
+	ModoBatata = false,
+	VelocidadeProjetil = 2707,
+	GravidadeProjetil = Workspace.Gravity
+}
+
+local PaletaAzul = {
+	{PT = "Azul", EN = "Blue", Cor = Color3.fromRGB(0, 150, 255)},
+	{PT = "Ciano", EN = "Cyan", Cor = Color3.fromRGB(0, 240, 220)},
+	{PT = "Verde", EN = "Green", Cor = Color3.fromRGB(40, 230, 110)},
+	{PT = "Branco", EN = "White", Cor = Color3.fromRGB(240, 240, 240)}
+}
+
+local PaletaVermelho = {
+	{PT = "Vermelho", EN = "Red", Cor = Color3.fromRGB(255, 65, 65)},
+	{PT = "Laranja", EN = "Orange", Cor = Color3.fromRGB(255, 145, 20)},
+	{PT = "Rosa", EN = "Pink", Cor = Color3.fromRGB(255, 60, 175)},
+	{PT = "Roxo", EN = "Purple", Cor = Color3.fromRGB(170, 75, 255)}
+}
+
+local idxAzul, idxVermelho = 1, 1
+
+local Textos = {
+	PT = {
+		StatusAtivo = "ATIVO",
+		MouseLivre = "Mouse: LIVRE",
+		MouseTravado = "Mouse: TRAVADO",
+		Distancia = "Distância (Metros)",
+		OcultarAliados = "Ocultar Aliados",
+		TimeAzul = "Time Azul",
+		TimeVermelho = "Time Vermelho",
+		MiraBalistica = "Mira Balística",
+		ModoBatata = "Modo Batata (FPS)",
+		VelShell = "Vel. Shell",
+		Atalho = "Atalho Mouse",
+		PressioneTecla = "Pressione tecla...",
+		AjudaTitulo = "AJUDA & CALIBRAÇÃO",
+		AjudaCorpo = "1. Pressione a tecla de atalho para destravar o mouse enquanto estiver na mira do tanque.\n2. Ative 'Ocultar Aliados' para ver apenas os tanques inimigos no radar.\n3. Use 'Vel. Shell' para calibrar o ponto de impacto da mira balística.",
+		AjudaAviso = "ATENÇÃO: Você precisa ajustar a mira balística de acordo com a velocidade do shell do seu tanque, que é baseada na distância de 600 studs (verifique em 'Stats' do tanque na loja)."
+	},
+	EN = {
+		StatusAtivo = "ACTIVE",
+		MouseLivre = "Mouse: FREE",
+		MouseTravado = "Mouse: LOCKED",
+		Distancia = "Distance (Meters)",
+		OcultarAliados = "Hide Allies",
+		TimeAzul = "Blue Team",
+		TimeVermelho = "Red Team",
+		MiraBalistica = "Ballistic Sight",
+		ModoBatata = "Potato Mode (FPS)",
+		VelShell = "Shell Speed",
+		Atalho = "Mouse Hotkey",
+		PressioneTecla = "Press a key...",
+		AjudaTitulo = "HELP & CALIBRATION",
+		AjudaCorpo = "1. Press the hotkey to unlock your mouse cursor while in tank aim mode.\n2. Enable 'Hide Allies' to show only enemy tanks on the radar.\n3. Use 'Shell Speed' to calibrate the ballistic impact point.",
+		AjudaAviso = "WARNING: You must adjust the ballistic sight according to your tank's shell velocity, which is based on 600 studs (check your tank's 'Stats' in the shop)."
+	}
+}
+
+-- Esfera Brilhante + Marcador de Tela da Mira
+local bolaMira = Instance.new("Part")
+bolaMira.Name = "EsferaMiraBalistica"
+bolaMira.Shape = Enum.PartType.Ball
+bolaMira.Size = Vector3.new(2, 2, 2)
+bolaMira.Color = Color3.fromRGB(0, 255, 80)
+bolaMira.Material = Enum.Material.Neon
+bolaMira.Anchored = true
+bolaMira.CanCollide = false
+bolaMira.CastShadow = false
+bolaMira.Transparency = 1
+bolaMira.Parent = Workspace
+
+local bbMira = Instance.new("BillboardGui", bolaMira)
+bbMira.Name = "MiraTela"
+bbMira.Size = UDim2.fromOffset(18, 18)
+bbMira.AlwaysOnTop = true
+bbMira.Enabled = false
+
+local anelMira = Instance.new("Frame", bbMira)
+anelMira.Size = UDim2.fromScale(1, 1)
+anelMira.BackgroundTransparency = 1
+Instance.new("UICorner", anelMira).CornerRadius = UDim.new(1, 0)
+local strokeAnel = Instance.new("UIStroke", anelMira)
+strokeAnel.Color = Color3.fromRGB(0, 255, 80)
+strokeAnel.Thickness = 2
+
+-- Sistema Client-Side Modo Batata (FPS Boost)
+local backupGraficos = {
+	materiais = {},
+	sombras = {},
+	transparencias = {},
+	efeitos = {},
+	globalShadows = Lighting.GlobalShadows,
+	fogEnd = Lighting.FogEnd,
+	waterWave = Workspace.Terrain.WaterWaveSize,
+	waterRef = Workspace.Terrain.WaterReflectance
+}
+local conexaoNovoObjBatata = nil
+
+local function aplicarModoBatata(obj)
+	if obj == bolaMira or obj:IsDescendantOf(bolaMira) then return end
+
+	if obj:IsA("BasePart") then
+		if backupGraficos.materiais[obj] == nil then
+			backupGraficos.materiais[obj] = obj.Material
+			backupGraficos.sombras[obj] = obj.CastShadow
+		end
+		obj.Material = Enum.Material.SmoothPlastic
+		obj.CastShadow = false
+	elseif obj:IsA("Decal") or obj:IsA("Texture") then
+		if backupGraficos.transparencias[obj] == nil then
+			backupGraficos.transparencias[obj] = obj.Transparency
+		end
+		obj.Transparency = 1
+	elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") or obj:IsA("PostEffect") then
+		if backupGraficos.efeitos[obj] == nil then
+			backupGraficos.efeitos[obj] = obj.Enabled
+		end
+		obj.Enabled = false
+	end
+end
+
+local function alternarModoBatata(ativar)
+	Config.ModoBatata = ativar
+	if ativar then
+		backupGraficos.globalShadows = Lighting.GlobalShadows
+		backupGraficos.fogEnd = Lighting.FogEnd
+		backupGraficos.waterWave = Workspace.Terrain.WaterWaveSize
+		backupGraficos.waterRef = Workspace.Terrain.WaterReflectance
+
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 9e9
+		Workspace.Terrain.WaterWaveSize = 0
+		Workspace.Terrain.WaterReflectance = 0
+		pcall(function() Workspace.Terrain.Decoration = false end)
+
+		for _, obj in ipairs(Workspace:GetDescendants()) do aplicarModoBatata(obj) end
+		for _, obj in ipairs(Lighting:GetDescendants()) do aplicarModoBatata(obj) end
+
+		if not conexaoNovoObjBatata then
+			conexaoNovoObjBatata = Workspace.DescendantAdded:Connect(function(novoObj)
+				if Config.ModoBatata then aplicarModoBatata(novoObj) end
+			end)
+			table.insert(conexoes, conexaoNovoObjBatata)
+		end
+	else
+		Lighting.GlobalShadows = backupGraficos.globalShadows
+		Lighting.FogEnd = backupGraficos.fogEnd
+		Workspace.Terrain.WaterWaveSize = backupGraficos.waterWave
+		Workspace.Terrain.WaterReflectance = backupGraficos.waterRef
+		pcall(function() Workspace.Terrain.Decoration = true end)
+
+		for obj, mat in pairs(backupGraficos.materiais) do
+			if obj and obj.Parent then
+				obj.Material = mat
+				obj.CastShadow = backupGraficos.sombras[obj]
+			end
+		end
+		for obj, transp in pairs(backupGraficos.transparencias) do
+			if obj and obj.Parent then obj.Transparency = transp end
+		end
+		for obj, estado in pairs(backupGraficos.efeitos) do
+			if obj and obj.Parent then obj.Enabled = estado end
+		end
+
+		backupGraficos.materiais = {}
+		backupGraficos.sombras = {}
+		backupGraficos.transparencias = {}
+		backupGraficos.efeitos = {}
+	end
+end
+-- Construção da Interface (UI)
+local antigo = playerGui:FindFirstChild("RadarTaticoUI")
+if antigo then antigo:Destroy() end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "RadarTaticoUI"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
+
+local pastaMarcadores = Instance.new("Folder", screenGui)
+pastaMarcadores.Name = "MarcadoresRadar"
+
+local destravadorModal = Instance.new("TextButton", screenGui)
+destravadorModal.Name = "DestravadorModal"
+destravadorModal.Size = UDim2.fromOffset(0, 0)
+destravadorModal.BackgroundTransparency = 1
+destravadorModal.Text = ""
+destravadorModal.Visible = false
+destravadorModal.Modal = false
+
+local bordasRGB = {}
+local function adicionarBordaRGB(frame, espessura)
+	local stroke = Instance.new("UIStroke", frame)
+	stroke.Thickness = espessura or 1.8
+	stroke.Color = Color3.fromRGB(0, 170, 255)
+	table.insert(bordasRGB, stroke)
+	return stroke
+end
+
+local btnReabrir = Instance.new("TextButton", screenGui)
+btnReabrir.Size = UDim2.fromOffset(34, 34)
+btnReabrir.Position = UDim2.new(1, -44, 0.5, -17)
+btnReabrir.BackgroundColor3 = Color3.fromRGB(20, 24, 32)
+btnReabrir.Text = ">"
+btnReabrir.Font = Enum.Font.GothamBold
+btnReabrir.TextSize = 14
+btnReabrir.TextColor3 = Color3.new(1, 1, 1)
+btnReabrir.Visible = false
+Instance.new("UICorner", btnReabrir).CornerRadius = UDim.new(0, 8)
+adicionarBordaRGB(btnReabrir, 1.8)
+
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.fromOffset(250, 0)
+mainFrame.AutomaticSize = Enum.AutomaticSize.Y
+mainFrame.Position = UDim2.new(1, -265, 0.5, -165)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 24, 32)
+mainFrame.BorderSizePixel = 0
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+adicionarBordaRGB(mainFrame, 1.8)
+
+local mainPad = Instance.new("UIPadding", mainFrame)
+mainPad.PaddingTop = UDim.new(0, 8); mainPad.PaddingBottom = UDim.new(0, 8)
+mainPad.PaddingLeft = UDim.new(0, 8); mainPad.PaddingRight = UDim.new(0, 8)
+
+local mainLayout = Instance.new("UIListLayout", mainFrame)
+mainLayout.Padding = UDim.new(0, 6)
+mainLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local topBar = Instance.new("Frame", mainFrame)
+topBar.Size = UDim2.new(1, 0, 0, 26)
+topBar.BackgroundTransparency = 1
+topBar.LayoutOrder = 1
+
+local btnMinimizar = Instance.new("TextButton", topBar)
+btnMinimizar.Size = UDim2.fromOffset(22, 22)
+btnMinimizar.Position = UDim2.fromOffset(0, 2)
+btnMinimizar.BackgroundColor3 = Color3.fromRGB(32, 38, 48)
+btnMinimizar.Text = "<"
+btnMinimizar.Font = Enum.Font.GothamBold
+btnMinimizar.TextSize = 12
+btnMinimizar.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnMinimizar).CornerRadius = UDim.new(0, 6)
+
+local dotStatus = Instance.new("Frame", topBar)
+dotStatus.Size = UDim2.fromOffset(8, 8)
+dotStatus.Position = UDim2.fromOffset(28, 9)
+dotStatus.BackgroundColor3 = Color3.fromRGB(45, 220, 100)
+Instance.new("UICorner", dotStatus).CornerRadius = UDim.new(1, 0)
+
+local lblStatus = Instance.new("TextLabel", topBar)
+lblStatus.Size = UDim2.new(1, -125, 1, 0)
+lblStatus.Position = UDim2.fromOffset(40, 0)
+lblStatus.BackgroundTransparency = 1
+lblStatus.Text = "ATIVO"
+lblStatus.Font = Enum.Font.GothamBold
+lblStatus.TextSize = 11
+lblStatus.TextColor3 = Color3.fromRGB(45, 220, 100)
+lblStatus.TextXAlignment = Enum.TextXAlignment.Left
+
+local btnPT = Instance.new("TextButton", topBar)
+btnPT.Size = UDim2.fromOffset(26, 20)
+btnPT.Position = UDim2.new(1, -80, 0, 3)
+btnPT.BackgroundColor3 = Color3.fromRGB(45, 115, 220)
+btnPT.Text = "PT"
+btnPT.Font = Enum.Font.GothamBold
+btnPT.TextSize = 10
+btnPT.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnPT).CornerRadius = UDim.new(0, 5)
+
+local btnEN = Instance.new("TextButton", topBar)
+btnEN.Size = UDim2.fromOffset(26, 20)
+btnEN.Position = UDim2.new(1, -51, 0, 3)
+btnEN.BackgroundColor3 = Color3.fromRGB(35, 41, 52)
+btnEN.Text = "EN"
+btnEN.Font = Enum.Font.GothamBold
+btnEN.TextSize = 10
+btnEN.TextColor3 = Color3.fromRGB(180, 190, 205)
+Instance.new("UICorner", btnEN).CornerRadius = UDim.new(0, 5)
+
+local btnFechar = Instance.new("TextButton", topBar)
+btnFechar.Size = UDim2.fromOffset(22, 20)
+btnFechar.Position = UDim2.new(1, -22, 0, 3)
+btnFechar.BackgroundColor3 = Color3.fromRGB(210, 55, 55)
+btnFechar.Text = "X"
+btnFechar.Font = Enum.Font.GothamBold
+btnFechar.TextSize = 11
+btnFechar.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnFechar).CornerRadius = UDim.new(0, 5)
+
+local arrastando, inputArraste, posMouse, posFrame
+topBar.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		arrastando = true; posMouse = i.Position; posFrame = mainFrame.Position
+		i.Changed:Connect(function() if i.UserInputState == Enum.UserInputState.End then arrastando = false end end)
+	end
+end)
+topBar.InputChanged:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then inputArraste = i end end)
+table.insert(conexoes, UserInputService.InputChanged:Connect(function(i)
+	if i == inputArraste and arrastando then
+		local d = i.Position - posMouse
+		mainFrame.Position = UDim2.new(posFrame.X.Scale, posFrame.X.Offset + d.X, posFrame.Y.Scale, posFrame.Y.Offset + d.Y)
+	end
+end))
+
+local barraMouse = Instance.new("TextButton", mainFrame)
+barraMouse.Size = UDim2.new(1, 0, 0, 26)
+barraMouse.BackgroundColor3 = Color3.fromRGB(30, 35, 45)
+barraMouse.Font = Enum.Font.GothamBold
+barraMouse.TextSize = 11
+barraMouse.TextColor3 = Color3.fromRGB(220, 225, 235)
+barraMouse.LayoutOrder = 2
+Instance.new("UICorner", barraMouse).CornerRadius = UDim.new(0, 6)
+
+local itensTraduziveis = {}
+
+local function criarLinhaToggle(chaveTexto, ordem, cb)
+	local btn = Instance.new("TextButton", mainFrame)
+	btn.Size = UDim2.new(1, 0, 0, 28)
+	btn.BackgroundColor3 = Color3.fromRGB(30, 35, 45)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 11
+	btn.TextColor3 = Color3.fromRGB(215, 220, 230)
+	btn.LayoutOrder = ordem
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	local ativo = false
+	local function render()
+		btn.Text = (ativo and "[ ✓ ] " or "[   ] ") .. Textos[Config.Idioma][chaveTexto]
+		btn.BackgroundColor3 = ativo and Color3.fromRGB(45, 115, 220) or Color3.fromRGB(30, 35, 45)
+		btn.TextColor3 = ativo and Color3.new(1, 1, 1) or Color3.fromRGB(215, 220, 230)
+	end
+
+	btn.MouseButton1Click:Connect(function() ativo = not ativo; render(); cb(ativo) end)
+	table.insert(itensTraduziveis, render)
+	render()
+end
+
+local function criarLinhaCor(chaveTexto, paleta, getIdx, setIdx, ordem, cb)
+	local row = Instance.new("Frame", mainFrame)
+	row.Size = UDim2.new(1, 0, 0, 28)
+	row.BackgroundColor3 = Color3.fromRGB(30, 35, 45)
+	row.LayoutOrder = ordem
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+	local bolinha = Instance.new("Frame", row)
+	bolinha.Size = UDim2.fromOffset(10, 10); bolinha.Position = UDim2.fromOffset(8, 9)
+	Instance.new("UICorner", bolinha).CornerRadius = UDim.new(1, 0)
+
+	local lbl = Instance.new("TextLabel", row)
+	lbl.Size = UDim2.new(1, -76, 1, 0); lbl.Position = UDim2.fromOffset(24, 0)
+	lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamSemibold; lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(225, 230, 240); lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	local btnAnt = Instance.new("TextButton", row)
+	btnAnt.Size = UDim2.fromOffset(22, 22); btnAnt.Position = UDim2.new(1, -48, 0, 3)
+	btnAnt.BackgroundColor3 = Color3.fromRGB(44, 50, 64); btnAnt.Text = "<"
+	btnAnt.Font = Enum.Font.GothamBold; btnAnt.TextSize = 11; btnAnt.TextColor3 = Color3.new(1, 1, 1)
+	Instance.new("UICorner", btnAnt).CornerRadius = UDim.new(0, 5)
+
+	local btnProx = Instance.new("TextButton", row)
+	btnProx.Size = UDim2.fromOffset(22, 22); btnProx.Position = UDim2.new(1, -24, 0, 3)
+	btnProx.BackgroundColor3 = Color3.fromRGB(44, 50, 64); btnProx.Text = ">"
+	btnProx.Font = Enum.Font.GothamBold; btnProx.TextSize = 11; btnProx.TextColor3 = Color3.new(1, 1, 1)
+	Instance.new("UICorner", btnProx).CornerRadius = UDim.new(0, 5)
+
+	local function render()
+		local item = paleta[getIdx()]
+		lbl.Text = Textos[Config.Idioma][chaveTexto] .. ": " .. item[Config.Idioma]
+		bolinha.BackgroundColor3 = item.Cor
+	end
+
+	btnAnt.MouseButton1Click:Connect(function() local n = ((getIdx() - 2) % #paleta) + 1; setIdx(n); cb(paleta[n].Cor); render() end)
+	btnProx.MouseButton1Click:Connect(function() local n = (getIdx() % #paleta) + 1; setIdx(n); cb(paleta[n].Cor); render() end)
+	table.insert(itensTraduziveis, render)
+	render()
+end
+local rowVel = Instance.new("Frame", mainFrame)
+rowVel.Size = UDim2.new(1, 0, 0, 28)
+rowVel.BackgroundColor3 = Color3.fromRGB(30, 35, 45)
+rowVel.LayoutOrder = 9
+Instance.new("UICorner", rowVel).CornerRadius = UDim.new(0, 6)
+
+local lblVel = Instance.new("TextLabel", rowVel)
+lblVel.Size = UDim2.new(0, 82, 1, 0); lblVel.Position = UDim2.fromOffset(8, 0)
+lblVel.BackgroundTransparency = 1; lblVel.Font = Enum.Font.GothamSemibold; lblVel.TextSize = 11
+lblVel.TextColor3 = Color3.fromRGB(225, 230, 240); lblVel.TextXAlignment = Enum.TextXAlignment.Left
+
+local btnMenos = Instance.new("TextButton", rowVel)
+btnMenos.Size = UDim2.fromOffset(22, 22); btnMenos.Position = UDim2.new(1, -104, 0, 3)
+btnMenos.BackgroundColor3 = Color3.fromRGB(44, 50, 64); btnMenos.Text = "-"
+btnMenos.Font = Enum.Font.GothamBold; btnMenos.TextSize = 13; btnMenos.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnMenos).CornerRadius = UDim.new(0, 5)
+
+local boxVel = Instance.new("TextBox", rowVel)
+boxVel.Size = UDim2.fromOffset(52, 22); boxVel.Position = UDim2.new(1, -79, 0, 3)
+boxVel.BackgroundColor3 = Color3.fromRGB(18, 22, 28); boxVel.Text = tostring(Config.VelocidadeProjetil)
+boxVel.Font = Enum.Font.GothamBold; boxVel.TextSize = 11; boxVel.TextColor3 = Color3.fromRGB(60, 235, 130)
+boxVel.ClearTextOnFocus = false
+Instance.new("UICorner", boxVel).CornerRadius = UDim.new(0, 5)
+
+local btnMais = Instance.new("TextButton", rowVel)
+btnMais.Size = UDim2.fromOffset(22, 22); btnMais.Position = UDim2.new(1, -24, 0, 3)
+btnMais.BackgroundColor3 = Color3.fromRGB(44, 50, 64); btnMais.Text = "+"
+btnMais.Font = Enum.Font.GothamBold; btnMais.TextSize = 13; btnMais.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnMais).CornerRadius = UDim.new(0, 5)
+
+local function definirVelocidade(n)
+	Config.VelocidadeProjetil = math.max(10, math.floor(n))
+	boxVel.Text = tostring(Config.VelocidadeProjetil)
+end
+btnMenos.MouseButton1Click:Connect(function() definirVelocidade(Config.VelocidadeProjetil - 100) end)
+btnMais.MouseButton1Click:Connect(function() definirVelocidade(Config.VelocidadeProjetil + 100) end)
+boxVel.FocusLost:Connect(function()
+	local n = tonumber(boxVel.Text)
+	if n then definirVelocidade(n) else boxVel.Text = tostring(Config.VelocidadeProjetil) end
+end)
+
+local footerBar = Instance.new("Frame", mainFrame)
+footerBar.Size = UDim2.new(1, 0, 0, 26); footerBar.BackgroundTransparency = 1; footerBar.LayoutOrder = 10
+
+local btnAtalho = Instance.new("TextButton", footerBar)
+btnAtalho.Size = UDim2.new(1, -32, 1, 0); btnAtalho.BackgroundColor3 = Color3.fromRGB(30, 35, 45)
+btnAtalho.Font = Enum.Font.GothamSemibold; btnAtalho.TextSize = 11; btnAtalho.TextColor3 = Color3.fromRGB(220, 225, 235)
+Instance.new("UICorner", btnAtalho).CornerRadius = UDim.new(0, 6)
+
+local btnAjuda = Instance.new("TextButton", footerBar)
+btnAjuda.Size = UDim2.fromOffset(26, 26); btnAjuda.Position = UDim2.new(1, -26, 0, 0)
+btnAjuda.BackgroundColor3 = Color3.fromRGB(45, 115, 220); btnAjuda.Text = "?"
+btnAjuda.Font = Enum.Font.GothamBold; btnAjuda.TextSize = 13; btnAjuda.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnAjuda).CornerRadius = UDim.new(0, 6)
+
+local helpFrame = Instance.new("Frame", screenGui)
+helpFrame.Size = UDim2.fromOffset(275, 0); helpFrame.AutomaticSize = Enum.AutomaticSize.Y
+helpFrame.Position = UDim2.new(1, -555, 0.5, -110); helpFrame.BackgroundColor3 = Color3.fromRGB(20, 24, 32)
+helpFrame.Visible = false
+Instance.new("UICorner", helpFrame).CornerRadius = UDim.new(0, 10)
+adicionarBordaRGB(helpFrame, 1.8)
+
+local helpPad = Instance.new("UIPadding", helpFrame)
+helpPad.PaddingTop = UDim.new(0, 8); helpPad.PaddingBottom = UDim.new(0, 10)
+helpPad.PaddingLeft = UDim.new(0, 10); helpPad.PaddingRight = UDim.new(0, 10)
+
+local helpLayout = Instance.new("UIListLayout", helpFrame)
+helpLayout.Padding = UDim.new(0, 6); helpLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local helpTop = Instance.new("Frame", helpFrame)
+helpTop.Size = UDim2.new(1, 0, 0, 22); helpTop.BackgroundTransparency = 1; helpTop.LayoutOrder = 1
+
+local lblHelpTitulo = Instance.new("TextLabel", helpTop)
+lblHelpTitulo.Size = UDim2.new(1, -26, 1, 0); lblHelpTitulo.BackgroundTransparency = 1
+lblHelpTitulo.Font = Enum.Font.GothamBold; lblHelpTitulo.TextSize = 11
+lblHelpTitulo.TextColor3 = Color3.fromRGB(80, 165, 255); lblHelpTitulo.TextXAlignment = Enum.TextXAlignment.Left
+
+local btnFecharHelp = Instance.new("TextButton", helpTop)
+btnFecharHelp.Size = UDim2.fromOffset(20, 20); btnFecharHelp.Position = UDim2.new(1, -20, 0, 1)
+btnFecharHelp.BackgroundColor3 = Color3.fromRGB(210, 55, 55); btnFecharHelp.Text = "X"
+btnFecharHelp.Font = Enum.Font.GothamBold; btnFecharHelp.TextSize = 10; btnFecharHelp.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", btnFecharHelp).CornerRadius = UDim.new(0, 5)
+btnFecharHelp.MouseButton1Click:Connect(function() helpFrame.Visible = false end)
+btnAjuda.MouseButton1Click:Connect(function() helpFrame.Visible = not helpFrame.Visible end)
+
+local lblHelpCorpo = Instance.new("TextLabel", helpFrame)
+lblHelpCorpo.Size = UDim2.new(1, 0, 0, 0); lblHelpCorpo.AutomaticSize = Enum.AutomaticSize.Y
+lblHelpCorpo.BackgroundTransparency = 1; lblHelpCorpo.Font = Enum.Font.Gotham; lblHelpCorpo.TextSize = 11
+lblHelpCorpo.TextColor3 = Color3.fromRGB(215, 220, 230); lblHelpCorpo.TextXAlignment = Enum.TextXAlignment.Left
+lblHelpCorpo.TextWrapped = true; lblHelpCorpo.LayoutOrder = 2
+
+local boxAviso = Instance.new("Frame", helpFrame)
+boxAviso.Size = UDim2.new(1, 0, 0, 0); boxAviso.AutomaticSize = Enum.AutomaticSize.Y
+boxAviso.BackgroundColor3 = Color3.fromRGB(45, 35, 18); boxAviso.LayoutOrder = 3
+Instance.new("UICorner", boxAviso).CornerRadius = UDim.new(0, 6)
+local strokeAviso = Instance.new("UIStroke", boxAviso)
+strokeAviso.Color = Color3.fromRGB(240, 180, 40); strokeAviso.Thickness = 1
+
+local padAviso = Instance.new("UIPadding", boxAviso)
+padAviso.PaddingTop = UDim.new(0, 6); padAviso.PaddingBottom = UDim.new(0, 6)
+padAviso.PaddingLeft = UDim.new(0, 8); padAviso.PaddingRight = UDim.new(0, 8)
+
+local lblHelpAviso = Instance.new("TextLabel", boxAviso)
+lblHelpAviso.Size = UDim2.new(1, 0, 0, 0); lblHelpAviso.AutomaticSize = Enum.AutomaticSize.Y
+lblHelpAviso.BackgroundTransparency = 1; lblHelpAviso.Font = Enum.Font.GothamSemibold; lblHelpAviso.TextSize = 10
+lblHelpAviso.TextColor3 = Color3.fromRGB(255, 215, 90); lblHelpAviso.TextXAlignment = Enum.TextXAlignment.Left
+lblHelpAviso.TextWrapped = true
+
+local function atualizarIdioma()
+	local t = Textos[Config.Idioma]
+	lblStatus.Text = t.StatusAtivo
+	lblVel.Text = t.VelShell
+	lblHelpTitulo.Text = t.AjudaTitulo
+	lblHelpCorpo.Text = t.AjudaCorpo
+	lblHelpAviso.Text = t.AjudaAviso
+	barraMouse.Text = Config.MouseDestravado and t.MouseLivre or t.MouseTravado
+	barraMouse.BackgroundColor3 = Config.MouseDestravado and Color3.fromRGB(35, 125, 75) or Color3.fromRGB(30, 35, 45)
+	btnAtalho.Text = Config.AguardandoTecla and t.PressioneTecla or (t.Atalho .. ": [ " .. Config.TeclaDestravar.Name .. " ]")
+
+	btnPT.BackgroundColor3 = (Config.Idioma == "PT") and Color3.fromRGB(45, 115, 220) or Color3.fromRGB(35, 41, 52)
+	btnPT.TextColor3 = (Config.Idioma == "PT") and Color3.new(1, 1, 1) or Color3.fromRGB(180, 190, 205)
+	btnEN.BackgroundColor3 = (Config.Idioma == "EN") and Color3.fromRGB(45, 115, 220) or Color3.fromRGB(35, 41, 52)
+	btnEN.TextColor3 = (Config.Idioma == "EN") and Color3.new(1, 1, 1) or Color3.fromRGB(180, 190, 205)
+
+	for _, fn in ipairs(itensTraduziveis) do fn() end
+end
+
+btnPT.MouseButton1Click:Connect(function() Config.Idioma = "PT"; atualizarIdioma() end)
+btnEN.MouseButton1Click:Connect(function() Config.Idioma = "EN"; atualizarIdioma() end)
+
+criarLinhaToggle("Distancia", 3, function(v) Config.MostrarDistancia = v end)
+criarLinhaToggle("OcultarAliados", 4, function(v) Config.OcultarAliados = v end)
+criarLinhaCor("TimeAzul", PaletaAzul, function() return idxAzul end, function(v) idxAzul = v end, 5, function(cor) Config.CorAzul = cor end)
+criarLinhaCor("TimeVermelho", PaletaVermelho, function() return idxVermelho end, function(v) idxVermelho = v end, 6, function(cor) Config.CorVermelho = cor end)
+criarLinhaToggle("MiraBalistica", 7, function(v)
+	Config.MiraAtiva = v
+	if not v then bolaMira.Transparency = 1; bbMira.Enabled = false end
+end)
+criarLinhaToggle("ModoBatata", 8, function(v)
+	alternarModoBatata(v)
+end)
+local function alternarMouseLivre(estado)
+	Config.MouseDestravado = estado
+	destravadorModal.Visible = estado
+	destravadorModal.Modal = estado
+	if estado then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	end
+	atualizarIdioma()
+end
+
+barraMouse.MouseButton1Click:Connect(function() alternarMouseLivre(not Config.MouseDestravado) end)
+btnAtalho.MouseButton1Click:Connect(function() Config.AguardandoTecla = true; atualizarIdioma() end)
+
+btnMinimizar.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false; helpFrame.Visible = false; btnReabrir.Visible = true
+end)
+btnReabrir.MouseButton1Click:Connect(function()
+	mainFrame.Visible = true; btnReabrir.Visible = false
+end)
+
+table.insert(conexoes, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not scriptAtivo or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+	if Config.AguardandoTecla then
+		if input.KeyCode ~= Enum.KeyCode.Unknown then
+			Config.TeclaDestravar = input.KeyCode
+			Config.AguardandoTecla = false
+			atualizarIdioma()
+		end
+		return
+	end
+
+	if not gameProcessed and input.KeyCode == Config.TeclaDestravar then
+		alternarMouseLivre(not Config.MouseDestravado)
+	end
+end))
+
+atualizarIdioma()
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.RespectCanCollide = true
+
+local ultimoTanqueFiltrado = nil
+local posSuavizada = nil
+local hueRGB = 0
+
+table.insert(conexoes, RunService.RenderStepped:Connect(function(dt)
+	if not scriptAtivo then return end
+
+	hueRGB = (hueRGB + dt * 0.25) % 1
+	local corRGB = Color3.fromHSV(hueRGB, 0.85, 1)
+	for _, stroke in ipairs(bordasRGB) do
+		if stroke and stroke.Parent then stroke.Color = corRGB end
+	end
+
+	if Config.MouseDestravado then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	end
+
+	if not Config.MiraAtiva or not muzzleAtual or not muzzleAtual.Parent then
+		bolaMira.Transparency = 1; bbMira.Enabled = false; posSuavizada = nil; return
+	end
+
+	if ultimoTanqueFiltrado ~= meuTanqueAtual then
+		ultimoTanqueFiltrado = meuTanqueAtual
+		local filtros = {bolaMira}
+		if meuTanqueAtual then table.insert(filtros, meuTanqueAtual) end
+		rayParams.FilterDescendantsInstances = filtros
+	end
+
+	local orig = muzzleAtual.WorldPosition
+	local vel = muzzleAtual.WorldCFrame.LookVector * Config.VelocidadeProjetil
+	local gravY = -0.5 * Config.GravidadeProjetil
+	local posAnt = orig
+
+	for i = 1, 25 do
+		local t = i * 0.025
+		local posAt = Vector3.new(
+			orig.X + vel.X * t,
+			orig.Y + vel.Y * t + gravY * (t * t),
+			orig.Z + vel.Z * t
+		)
+		local hit = Workspace:Raycast(posAnt, posAt - posAnt, rayParams)
+		if hit then
+			posSuavizada = posSuavizada and posSuavizada:Lerp(hit.Position, math.clamp(dt * 45, 0, 1)) or hit.Position
+			bolaMira.Position = posSuavizada
+			bolaMira.Transparency = 0.2
+			bbMira.Enabled = true
+			return
+		end
+		posAnt = posAt
+	end
+
+	bolaMira.Transparency = 1; bbMira.Enabled = false; posSuavizada = nil
+end))
+
+btnFechar.MouseButton1Click:Connect(function()
+	scriptAtivo = false
+	if Config.ModoBatata then alternarModoBatata(false) end
+	alternarMouseLivre(false)
+	for _, c in ipairs(conexoes) do if c.Connected then c:Disconnect() end end
+	bolaMira:Destroy(); screenGui:Destroy()
+end)
+
+local function obterOuCriarMarcador(tanque)
+	local bb = marcadoresPorTanque[tanque]
+	if not bb or not bb.Parent then
+		bb = Instance.new("BillboardGui", pastaMarcadores)
+		bb.Name = "Marcador_" .. tanque.Name
+		bb.Size = UDim2.fromOffset(120, 60)
+		bb.StudsOffsetWorldSpace = Vector3.new(0, 5.5, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = math.huge
+
+		local pt = Instance.new("Frame", bb)
+		pt.Name = "Ponto"; pt.Size = UDim2.fromOffset(12, 12); pt.Position = UDim2.new(0.5, -6, 0.5, -6)
+		Instance.new("UICorner", pt).CornerRadius = UDim.new(1, 0)
+		local sPt = Instance.new("UIStroke", pt); sPt.Color = Color3.new(0, 0, 0); sPt.Thickness = 1.5
+
+		local lbl = Instance.new("TextLabel", bb)
+		lbl.Name = "InfoLabel"; lbl.Size = UDim2.new(1, 0, 0, 24); lbl.Position = UDim2.new(0, 0, 0.5, 8)
+		lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 11
+		lbl.TextColor3 = Color3.new(1, 1, 1); lbl.TextStrokeTransparency = 0.2; lbl.TextYAlignment = Enum.TextYAlignment.Top; lbl.Text = ""
+
+		marcadoresPorTanque[tanque] = bb
+	end
+	return bb
+end
+
+task.spawn(function()
+	while scriptAtivo do
+		for tanque, bb in pairs(marcadoresPorTanque) do
+			if not tanque or not tanque.Parent then
+				if bb then bb:Destroy() end
+				marcadoresPorTanque[tanque] = nil
+			end
+		end
+
+		local pasta = Workspace:FindFirstChild("FT_World")
+		if pasta then
+			local id = jogadorLocal:GetAttribute("TankId") or jogadorLocal:GetAttribute("TankSlot")
+			meuTanqueAtual = (id and id ~= "") and pasta:FindFirstChild("Tank_" .. tostring(id)) or nil
+			meuTimeAtual = meuTanqueAtual and (string.find(meuTanqueAtual.Name, "Tank_BLUE_") and "BLUE" or (string.find(meuTanqueAtual.Name, "Tank_RED_") and "RED" or nil)) or nil
+
+			local gun = meuTanqueAtual and meuTanqueAtual:FindFirstChild("Gun")
+			muzzleAtual = gun and gun:FindFirstChild("Muzzle") or nil
+			local posRef = meuTanqueAtual and meuTanqueAtual:GetPivot().Position or camera.CFrame.Position
+
+			for _, obj in ipairs(pasta:GetChildren()) do
+				if obj:IsA("Model") then
+					local time = string.find(obj.Name, "Tank_BLUE_") and "BLUE" or (string.find(obj.Name, "Tank_RED_") and "RED" or nil)
+					if time then
+						local bb = obterOuCriarMarcador(obj)
+						local ehAliado = (obj == meuTanqueAtual) or (meuTimeAtual ~= nil and time == meuTimeAtual)
+
+						if Config.OcultarAliados and ehAliado then
+							bb.Enabled = false
+						else
+							local alvo = (obj.PrimaryPart and obj.PrimaryPart.Parent) and obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+							if alvo then
+								bb.Adornee = alvo
+								bb.Enabled = true
+								local cor = (obj == meuTanqueAtual) and Config.CorMeuTanque or ((time == "BLUE") and Config.CorAzul or Config.CorVermelho)
+								if bb:FindFirstChild("Ponto") then bb.Ponto.BackgroundColor3 = cor end
+
+								local lbl = bb:FindFirstChild("InfoLabel")
+								if lbl then
+									lbl.Text = Config.MostrarDistancia and (math.floor((alvo.Position - posRef).Magnitude) .. "m") or ""
+								end
+							else
+								bb.Enabled = false
+							end
+						end
+					end
+				end
+			end
+		end
+		task.wait(0.25)
+	end
+end)
